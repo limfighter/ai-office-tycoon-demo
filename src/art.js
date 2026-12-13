@@ -1,0 +1,59 @@
+// 장비 아이콘. 바깥 그림 없이 작은 SVG를 여기서 직접 그린다. 색은 CSS의 currentColor와 변수에서 온다.
+const wrap = (body) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${body}</svg>`;
+
+export const ICONS = Object.freeze({
+  // 프로펠러 둘 달린 작은 드론
+  drone: wrap('<rect x="7" y="10" width="10" height="6" rx="3" class="ic-body"/><circle cx="12" cy="13" r="1.6" class="ic-light"/><path d="M5 9h5M14 9h5M7.5 9v2M16.5 9v2" class="ic-line"/>'),
+  // 그물을 끄는 로봇
+  net: wrap('<rect x="4" y="6" width="9" height="8" rx="2" class="ic-body"/><circle cx="8.5" cy="10" r="1.5" class="ic-light"/><path d="M13 9l7 2v7l-7 2z" class="ic-net"/><path d="M15 10v9M18 11v7M13 13h7M13 16h7" class="ic-line"/>'),
+  // 바퀴 달린 크롤러
+  crawler: wrap('<rect x="4" y="8" width="16" height="7" rx="2" class="ic-body"/><circle cx="7" cy="17" r="2" class="ic-dark"/><circle cx="12" cy="17" r="2" class="ic-dark"/><circle cx="17" cy="17" r="2" class="ic-dark"/><path d="M20 10l2-3" class="ic-line"/><circle cx="16" cy="11" r="1.4" class="ic-light"/>'),
+  // 둥근 창이 있는 잠수정
+  sub: wrap('<ellipse cx="12" cy="13" rx="9" ry="5" class="ic-body"/><rect x="10" y="5" width="4" height="4" rx="1" class="ic-body"/><circle cx="9" cy="13" r="2" class="ic-light"/><circle cx="14.5" cy="13" r="1.4" class="ic-light"/><path d="M21 13h2" class="ic-line"/>'),
+  // 돔 기지
+  station: wrap('<path d="M3 19a9 9 0 0 1 18 0z" class="ic-body"/><rect x="2" y="19" width="20" height="2" class="ic-dark"/><circle cx="9" cy="15" r="1.5" class="ic-light"/><circle cx="15" cy="15" r="1.5" class="ic-light"/>'),
+  // 위로 뻗은 엘리베이터
+  elevator: wrap('<rect x="9" y="1" width="6" height="22" class="ic-dark"/><rect x="7" y="11" width="10" height="7" rx="1" class="ic-body"/><circle cx="12" cy="14.5" r="1.6" class="ic-light"/>'),
+  // 불 켜진 건물 무리
+  city: wrap('<rect x="2" y="11" width="6" height="11" class="ic-body"/><rect x="9" y="6" width="6" height="16" class="ic-body"/><rect x="16" y="9" width="6" height="13" class="ic-body"/><path d="M4 14h2M11 9h2M11 13h2M18 12h2M18 16h2M4 18h2" class="ic-light-line"/>'),
+  // 아직 잠긴 칸
+  locked: wrap('<rect x="6" y="11" width="12" height="9" rx="2" class="ic-dark"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3" class="ic-line"/>'),
+});
+
+export function iconSvg(id) {
+  return ICONS[id] ?? ICONS.locked;
+}
+
+// 생물 그림. 실루엣만 쓰는 단순한 모양이라 도감에서 아직 못 본 것은 같은 그림을 어둡게 보여 준다.
+const sea = (body) => `<svg class="creature-art" viewBox="0 0 48 32" aria-hidden="true" focusable="false">${body}</svg>`;
+
+export const CREATURE_ART = Object.freeze({
+  // 우산 아래로 촉수가 늘어진 해파리
+  moonJelly: sea('<path d="M12 16a12 10 0 0 1 24 0z" class="cr-body"/><circle cx="24" cy="12" r="2.5" class="cr-glow"/><path d="M15 16q1 6-1 12M21 16q1 7 0 13M27 16q-1 7 0 13M33 16q-1 6 1 12" class="cr-line"/>'),
+  // 작은 물고기 다섯 마리
+  silverShoal: sea('<g class="cr-body"><path d="M4 10l6-3v6zM10 10a5 3 0 0 1 10 0a5 3 0 0 1-10 0"/><path d="M18 20l6-3v6zM24 20a5 3 0 0 1 10 0a5 3 0 0 1-10 0"/><path d="M26 8l5-2.5v5zM31 8a4 2.5 0 0 1 8 0a4 2.5 0 0 1-8 0"/><path d="M8 25l5-2.5v5zM13 25a4 2.5 0 0 1 8 0a4 2.5 0 0 1-8 0"/><path d="M34 26l4-2v4zM38 26a3.5 2 0 0 1 7 0a3.5 2 0 0 1-7 0"/></g>'),
+  // 등딱지와 지느러미 넷
+  seaTurtle: sea('<ellipse cx="22" cy="17" rx="11" ry="7" class="cr-body"/><path d="M15 12l-6-5M15 22l-6 5M29 12l4-5M29 22l4 5" class="cr-line"/><ellipse cx="37" cy="17" rx="4" ry="3" class="cr-body"/><circle cx="38.5" cy="16" r="1" class="cr-eye"/><path d="M17 14l5 3-5 3M27 14l-5 3 5 3" class="cr-dark-line"/>'),
+  // 납작하고 둥근 몸, 위아래 큰 지느러미
+  sunfish: sea('<ellipse cx="22" cy="16" rx="12" ry="10" class="cr-body"/><path d="M20 7l2-6 4 7zM20 25l2 6 4-7z" class="cr-body"/><path d="M10 12q-4 4 0 8" class="cr-line"/><circle cx="29" cy="13" r="1.6" class="cr-eye"/>'),
+  // 배에 불빛이 줄지은 작은 물고기
+  lanternfish: sea('<path d="M6 16l8-6v12z" class="cr-body"/><ellipse cx="26" cy="16" rx="13" ry="6" class="cr-body"/><circle cx="34" cy="14" r="2.2" class="cr-eye"/><g class="cr-glow"><circle cx="18" cy="20" r="1.1"/><circle cx="22" cy="20.6" r="1.1"/><circle cx="26" cy="20.8" r="1.1"/><circle cx="30" cy="20.4" r="1.1"/></g>'),
+  // 투명한 몸에 큰 눈
+  glassSquid: sea('<path d="M30 16q-6-9-22-6q14 6 0 12q16 3 22-6z" class="cr-clear"/><circle cx="30" cy="16" r="5" class="cr-clear"/><circle cx="31" cy="15" r="2.2" class="cr-eye"/><path d="M35 14q6-2 10 1M35 18q6 2 10-1" class="cr-line"/>'),
+  // 위가 평평하고 아래가 둥근 손도끼 모양
+  hatchetfish: sea('<path d="M12 9h22l4 4q-6 14-16 14q-8 0-10-10z" class="cr-body"/><path d="M6 13l6-3v8z" class="cr-body"/><circle cx="31" cy="13" r="2.4" class="cr-eye"/><path d="M16 24h14" class="cr-glow-line"/>'),
+  // 길게 이어진 구슬 줄
+  siphonophore: sea('<path d="M2 18q10-10 22 0t22-2" class="cr-line"/><g class="cr-glow"><circle cx="6" cy="14" r="2"/><circle cx="13" cy="12" r="2"/><circle cx="20" cy="15" r="2"/><circle cx="27" cy="19" r="2"/><circle cx="34" cy="19" r="2"/><circle cx="41" cy="16" r="2"/></g>'),
+  // 머리 위 낚싯대 불빛
+  anglerfish: sea('<path d="M8 17l-6-6v12z" class="cr-body"/><ellipse cx="22" cy="18" rx="14" ry="10" class="cr-body"/><path d="M30 10q2-8 10-6" class="cr-line"/><circle cx="41" cy="5" r="2.6" class="cr-glow"/><path d="M30 22l6-2-1 3 3-1" class="cr-dark-line"/><circle cx="29" cy="14" r="1.6" class="cr-eye"/>'),
+  // 커다란 입과 가는 꼬리
+  gulperEel: sea('<path d="M30 6l16 10-16 12q-6-10 0-22z" class="cr-body"/><path d="M30 16q-12 2-18 8t-10 0" class="cr-line"/><circle cx="2.5" cy="24" r="1.6" class="cr-glow"/><circle cx="33" cy="12" r="1.2" class="cr-eye"/>'),
+  // 망토처럼 펼친 다리
+  vampireSquid: sea('<path d="M24 4q8 0 8 9H16q0-9 8-9z" class="cr-body"/><path d="M14 13h20l4 12-6-4-4 6-4-6-4 6-4-6-6 4z" class="cr-body"/><circle cx="20" cy="11" r="1.6" class="cr-glow"/><circle cx="28" cy="11" r="1.6" class="cr-glow"/>'),
+  // 귀 같은 지느러미 둘
+  dumbo: sea('<ellipse cx="24" cy="13" rx="8" ry="9" class="cr-body"/><path d="M16 9q-8-4-10 2q4 3 10 1zM32 9q8-4 10 2q-4 3-10 1z" class="cr-glow"/><path d="M18 20q-2 6-6 8M22 21q0 6-2 9M26 21q0 6 2 9M30 20q2 6 6 8" class="cr-line"/><circle cx="21" cy="13" r="1.3" class="cr-eye"/><circle cx="27" cy="13" r="1.3" class="cr-eye"/>'),
+});
+
+export function creatureSvg(id) {
+  return CREATURE_ART[id] ?? '';
+}

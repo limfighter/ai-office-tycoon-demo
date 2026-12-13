@@ -1,0 +1,30 @@
+// 큰 숫자 표기. 단위 이름은 언어 파일(src/strings.js의 numberUnits)에서 받는다.
+// 예: 한국어 [[1e16,'경'],[1e12,'조'],[1e8,'억'],[1e4,'만']], 영어 [[1e15,'Qa'],[1e12,'T'],[1e9,'B'],[1e6,'M'],[1e3,'K']]
+export const EN_UNITS = Object.freeze([[1e15, 'Qa'], [1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K']]);
+
+// 유효 숫자 3자리 정도로 줄인다: 1.23, 12.3, 123
+function short(x) {
+  if (x >= 100) return Math.floor(x).toString();
+  if (x >= 10) return (Math.floor(x * 10) / 10).toString();
+  return (Math.floor(x * 100) / 100).toString();
+}
+
+export function formatNumber(n, units = EN_UNITS) {
+  if (!Number.isFinite(n)) return '0';
+  const sign = n < 0 ? '-' : '';
+  const a = Math.abs(n);
+  for (const [size, unit] of units) {
+    if (a >= size) return `${sign}${short(a / size)}${unit}`;
+  }
+  // 작은 수: 10 아래는 소수 한 자리까지만
+  if (a < 10 && a % 1 !== 0) return `${sign}${(Math.floor(a * 10) / 10).toString()}`;
+  return `${sign}${Math.floor(a).toLocaleString('en-US')}`;
+}
+
+// 남은 시간 표기 (초를 받아 짧게). u: { s, m, h } 단위 글자
+export function formatDuration(sec, u = { s: 's', m: 'm', h: 'h' }) {
+  if (!Number.isFinite(sec) || sec < 0) return '∞';
+  if (sec < 60) return `${Math.max(1, Math.ceil(sec))}${u.s}`;
+  if (sec < 3600) return `${Math.ceil(sec / 60)}${u.m}`;
+  return `${(Math.ceil(sec / 360) / 10).toString()}${u.h}`;
+}

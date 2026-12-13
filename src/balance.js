@@ -1,46 +1,97 @@
 // 밸런스 숫자는 전부 이 파일에만 둔다 (CONTRIBUTING.md 머지 기준 5).
-// 데모 길이 맞추기 (#26, 2026-12-13): 폰 플레이 테스트가 12분 37초였다. 손이 빨라도 돈이 병목이라
-// 짧았고, 한 동작에 2초 넘게 걸리면 맡기는 손이 병목이 되어 길이가 급히 늘었다. 그래서 지시를 덜 자주,
-// 더 크게(간격·시간·보상 ×1.5) 주고, 강화로 빨라지는 비율을 낮추고, 강화 값을 1.2배로 올렸다.
-// 한 동작 1초·2초 페이스 모두 약 18~20분이다 (test/demo.test.js).
-export const BALANCE = Object.freeze({
-  // 사장님 지시(일감)가 새로 떨어지는 기본 간격
-  spawnIntervalMs: 4500,
-  // 강화를 한 단계 살 때마다 지시가 이 비율만큼 더 자주 온다: 간격 = 기본 / (1 + 비율 × 총 강화 단계)
-  // 셋이 강해질수록 사장님이 더 많은 일을 맡긴다는 뜻이고, 일감이 모자라 강화가 헛돌지 않게 한다.
-  spawnSpeedupPerUpgrade: 0.1,
-  // 대기 중인 일감 최대 개수. 꽉 차면 자리가 날 때까지 다음 지시를 미룬다.
-  maxQueue: 6,
-  // 잘하는 종류의 일감을 맡기면 처리 시간이 이 배수만큼 빨라진다.
-  specialtySpeedMultiplier: 2,
-  // 일감 종류마다 이름 후보 개수 (문구는 strings 파일에 있다)
-  jobVariants: 3,
-  jobTypes: Object.freeze({
-    plan: Object.freeze({ reward: 18, workMs: 12000 }), // 기획·보고
-    code: Object.freeze({ reward: 23, workMs: 15000 }), // 코딩·버그
-    field: Object.freeze({ reward: 15, workMs: 9000 }), // 현장·실측
+
+// ── 새 판: 심해 탐사 기지 (docs/design-v2.md) ─────────────────────
+// 장비 비용 = 기본 × growth^보유 수. 생산은 보유 수에 비례하고, 이정표마다 그 장비만 ×2.
+export const SEA = Object.freeze({
+  costGrowth: 1.15,
+  milestones: Object.freeze([25, 50, 100]),
+  // 처음 손으로 한 번 누르면 받는 크레딧
+  tapBase: 1,
+  // 선체 단계마다 표본 판매가가 이만큼 오른다 (깊을수록 비싸다): ×(1 + 비율 × 단계)
+  depthBonusPerHull: 0.1,
+  // order: 화면 순서. unlockHull: 이 선체 단계에서 열림. demo: 데모판에서 살 수 있는지
+  producers: Object.freeze({
+    drone: Object.freeze({ cost: 15, rate: 0.5, unlockHull: 0, demo: true }),
+    net: Object.freeze({ cost: 200, rate: 4, unlockHull: 1, demo: true }),
+    crawler: Object.freeze({ cost: 3000, rate: 25, unlockHull: 3, demo: true }),
+    sub: Object.freeze({ cost: 45000, rate: 160, unlockHull: 5, demo: true }),
+    station: Object.freeze({ cost: 6e5, rate: 4000, unlockHull: 8, demo: false }),
+    elevator: Object.freeze({ cost: 1.2e7, rate: 35000, unlockHull: 12, demo: false }),
+    city: Object.freeze({ cost: 3e8, rate: 3e5, unlockHull: 16, demo: false }),
   }),
-  characters: Object.freeze({
-    ponder: Object.freeze({ specialty: 'plan' }),
-    stride: Object.freeze({ specialty: 'field' }),
-    tinker: Object.freeze({ specialty: 'code' }),
+  // 선체 강화: 단계 n으로 가는 비용과 그 단계의 수심(m). requires: 귀환 상점에서 사야 하는 설계도
+  hull: Object.freeze([
+    Object.freeze({ depth: 0, cost: 0 }),
+    Object.freeze({ depth: 50, cost: 150 }),
+    Object.freeze({ depth: 120, cost: 1000 }),
+    Object.freeze({ depth: 200, cost: 6000 }),
+    Object.freeze({ depth: 350, cost: 30000 }),
+    Object.freeze({ depth: 500, cost: 90000 }),
+    Object.freeze({ depth: 650, cost: 450000 }),
+    Object.freeze({ depth: 800, cost: 1.6e6 }),
+    Object.freeze({ depth: 1000, cost: 6e6, requires: 'pressureHull' }),
+  ]),
+  // 구역: 이 수심부터 시작
+  zones: Object.freeze([
+    Object.freeze({ id: 'sunlit', from: 0 }),
+    Object.freeze({ id: 'twilight', from: 200 }),
+    Object.freeze({ id: 'midnight', from: 1000 }),
+    Object.freeze({ id: 'abyss', from: 4000 }),
+    Object.freeze({ id: 'trench', from: 6000 }),
+  ]),
+  // 일회성 연구. effect: 어떤 배수를 바꾸는지
+  research: Object.freeze({
+    propeller: Object.freeze({ cost: 120, unlockHull: 0, effect: Object.freeze({ producer: 'drone', mult: 2 }) }),
+    claw: Object.freeze({ cost: 300, unlockHull: 1, effect: Object.freeze({ tapMult: 2, tapShare: 0.05 }) }),
+    coating: Object.freeze({ cost: 1500, unlockHull: 2, effect: Object.freeze({ producer: 'net', mult: 2 }) }),
+    autopilot: Object.freeze({ cost: 4000, unlockHull: 3, effect: Object.freeze({ autoTapsPerSec: 4 }) }),
+    drill: Object.freeze({ cost: 20000, unlockHull: 4, effect: Object.freeze({ producer: 'crawler', mult: 2 }) }),
+    sonar: Object.freeze({ cost: 30000, unlockHull: 4, effect: Object.freeze({ discoveryMult: 2 }) }),
+    contract: Object.freeze({ cost: 80000, unlockHull: 5, effect: Object.freeze({ allMult: 1.5 }) }),
+    floodlight: Object.freeze({ cost: 300000, unlockHull: 6, effect: Object.freeze({ producer: 'sub', mult: 2 }) }),
   }),
-  // 캐릭터별 강화. 비용 = 기본 × 배수^현재 단계 (반올림)
-  upgrades: Object.freeze({
-    // 처리 시간 × timeMultiplier^단계
-    speed: Object.freeze({ maxLevel: 3, baseCost: 72, costGrowth: 2.6, timeMultiplier: 0.75 }),
-    // 동시에 맡을 수 있는 일 = 1 + 단계
-    slots: Object.freeze({ maxLevel: 3, baseCost: 216, costGrowth: 2.8 }),
+  // 갈래 선택: 구역마다 둘 중 하나. 귀환하면 다시 고른다
+  branches: Object.freeze({
+    sunlit: Object.freeze({
+      unlockHull: 2,
+      options: Object.freeze({
+        swarm: Object.freeze({ producer: 'drone', mult: 3 }),
+        market: Object.freeze({ allMult: 1.5 }),
+      }),
+    }),
+    twilight: Object.freeze({
+      unlockHull: 5,
+      options: Object.freeze({
+        heavy: Object.freeze({ producer: 'crawler', mult: 3 }),
+        fleet: Object.freeze({ producer: 'net', mult: 4 }),
+      }),
+    }),
   }),
-  // 지시 기한: 맡기기 전 대기 시간에만 흐른다. 넘긴 뒤 맡기면 보상이 줄어든다.
-  deadline: Object.freeze({ waitMs: 20000, bigMultiplier: 1.5, lateRewardMultiplier: 0.7 }),
-  // 궁리 팀장: 한 번 사면 쉬는 사람에게 일을 자동으로 맡긴다 (강화 18단계에는 안 셈)
-  autoAssign: Object.freeze({ cost: 300 }),
-  // '더 큰 일': 셋의 강화 단계 합이 이만큼 되면 열린다. 데모판은 이 순간 끝난다.
-  bigJobs: Object.freeze({
-    unlockAtUpgradeLevels: 18,
-    chance: 0.35, // 열린 뒤 새 지시가 큰 일일 확률
-    rewardMultiplier: 4,
-    workMultiplier: 2.5,
+  // 자리를 비운 동안: 초당 수입 × 효율, 최대 시간까지
+  offline: Object.freeze({ efficiency: 0.5, capMs: 12 * 60 * 60_000, minMs: 60_000 }),
+  // 데모판은 이 선체 단계(1,000m 심해층)에 닿으면 끝난다
+  demoEndHull: 8,
+  // 귀환(리셋): 800m에 닿으면 열린다. 받는 탐사 기록 = floor(sqrt(이번 잠수에서 번 크레딧 / divisor)).
+  // 800m에서 바로 돌아가면 약 10개, 조금 더 버티면 늘지만 점점 덜 는다. 쓰지 않은 기록은 하나에 생산 +10%.
+  records: Object.freeze({ openHull: 7, divisor: 4e4, bonusPerRecord: 0.1 }),
+  // 기지 설계도: 탐사 기록으로 사는 영구 강화. 내압 선체가 있어야 1,000m로 내려간다
+  blueprints: Object.freeze({
+    pressureHull: Object.freeze({ cost: 3, effect: Object.freeze({}) }),
+    droneStart: Object.freeze({ cost: 2, effect: Object.freeze({ startOwned: Object.freeze({ drone: 10 }) }) }),
+    autopilotStart: Object.freeze({ cost: 3, effect: Object.freeze({ startResearch: 'autopilot' }) }),
+    offlinePlus: Object.freeze({ cost: 2, effect: Object.freeze({ offlineEfficiency: 0.25 }) }),
+  }),
+  // 생물 발견: 가끔 빛나는 생물이 지나가고, 누르면 잠깐 생산이 늘고 도감에 남는다.
+  // 첫 생물은 1분쯤, 그 뒤로는 55~95초 간격(음파 탐지기는 간격을 줄인다). 놓쳐도 벌칙은 없다.
+  // 한 구역 도감을 다 채우면 전체 생산 +10%가 영구로 붙는다.
+  discovery: Object.freeze({
+    firstMs: 60_000, gapMinMs: 55_000, gapMaxMs: 95_000, visibleMs: 14_000,
+    boostMs: 30_000, boostMult: 2, codexZoneBonus: 0.1,
+  }),
+  // 구역별 생물. 데모는 위 세 구역, 정식판에서 아래 구역이 늘어난다
+  creatures: Object.freeze({
+    moonJelly: 'sunlit', silverShoal: 'sunlit', seaTurtle: 'sunlit', sunfish: 'sunlit',
+    lanternfish: 'twilight', glassSquid: 'twilight', hatchetfish: 'twilight', siphonophore: 'twilight',
+    anglerfish: 'midnight', gulperEel: 'midnight', vampireSquid: 'midnight', dumbo: 'midnight',
   }),
 });
