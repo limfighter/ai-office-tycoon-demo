@@ -28,7 +28,7 @@ const TALK_QUEUE = 3;
 
 export function mount(root, {
   seed = Date.now(), demo = false, lang = DEFAULT_LANG, now = () => performance.now(), wallClock = () => Date.now(),
-  storage = defaultStorage(), autosaveMs = 5000,
+  storage = defaultStorage(), autosaveMs = 5000, track = () => {},
 } = {}) {
   const t = STRINGS[lang] ?? STRINGS[DEFAULT_LANG];
   const num = (n) => formatNumber(n, t.numberUnits);
@@ -435,6 +435,7 @@ export function mount(root, {
       closeOverlay();
       const r = doReturn(state);
       if (!r.ok) return;
+      track('first-return');
       creatureNode?.remove();
       creatureNode = null;
       say('ret', { n: r.gain });
@@ -465,6 +466,7 @@ export function mount(root, {
     if (d.buy) {
       const r = buyProducer(state, d.buy, amount);
       if (!r.ok) return;
+      track('first-gear');
       if (r.milestone) say('milestone', { name: t.producers[d.buy], n: state.owned[d.buy] });
       refresh();
       flash(el.gear.querySelector(`[data-buy="${d.buy}"]`), r.milestone ? 'milestone' : 'bought');
@@ -477,6 +479,7 @@ export function mount(root, {
       for (const id of r.unlocked) say('unlock', { name: t.producers[id] });
       if (r.newZone) say('zone', { zone: t.zones[r.newZone] });
       if (r.demoEnd) {
+        track('demo-end');
         persist();
         refresh();
         showEnd();
@@ -685,6 +688,7 @@ export function mount(root, {
   }
 
   say('start');
+  track('demo-start');
   if (away.credits > 0) say('offline', { n: num(away.credits) });
   refresh();
   if (state.demoEnded) showEnd();

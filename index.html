@@ -13,12 +13,16 @@
     import { mount } from './src/ui.js';
     import { EDITION } from './src/edition.js';
     import { LANG_KEY, pickLang } from './src/strings.js';
+    import { createTracker } from './src/analytics.js';
     const params = new URLSearchParams(location.search);
     const seed = Number(params.get('seed')) || Date.now();
     let saved = null;
     try { saved = localStorage.getItem(LANG_KEY); } catch {}
     const lang = pickLang(params.get('lang') || saved, navigator.languages || [navigator.language]);
-    window.__game = mount(document.getElementById('app'), { seed, lang, demo: EDITION === 'demo' });
+    let storage = null;
+    try { storage = localStorage; } catch {}
+    const tracker = createTracker({ storage, search: location.search });
+    window.__game = mount(document.getElementById('app'), { seed, lang, demo: EDITION === 'demo', track: tracker.track });
   </script>
 </body>
 </html>
