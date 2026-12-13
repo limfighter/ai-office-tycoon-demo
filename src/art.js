@@ -57,3 +57,34 @@ export const CREATURE_ART = Object.freeze({
 export function creatureSvg(id) {
   return CREATURE_ART[id] ?? '';
 }
+
+// 바다 장면 아래쪽 지형. 구역마다 다른 실루엣을 한 그림 안에 두고 CSS로 하나만 보인다.
+// 색은 장면의 --far, --mid, --near 변수에서 온다.
+const FLOOR = '<path class="t-near" d="M0 106Q60 99 120 107T240 103T400 107V120H0z"/>';
+export const TERRAIN = `<svg class="terrain" viewBox="0 0 400 120" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+  <g class="tz tz-sunlit">
+    <path class="t-far" d="M0 70Q40 50 80 62T160 58T240 64T320 52T400 60V120H0z"/>
+    <path class="t-mid" d="M0 92Q30 78 60 88Q90 70 120 86Q150 80 180 90Q220 74 260 88Q300 80 340 90Q370 78 400 86V120H0z"/>
+    <path class="t-coral" d="M72 86v-16m0 6l-7-9m7 4l7-10M302 88v-14m0 6l-6-8m6 3l6-9M196 88v-9m0 3l-4-5m4 2l4-6"/>
+    <g class="kelp"><path class="t-kelp" d="M28 120Q20 100 30 84T24 46"/><path class="t-kelp" d="M40 120Q48 98 38 80T44 56"/><path class="t-kelp" d="M362 120Q354 96 366 78T360 40"/><path class="t-kelp" d="M376 120Q384 100 374 86T380 64"/></g>
+    ${FLOOR}
+  </g>
+  <g class="tz tz-twilight">
+    <path class="t-far" d="M0 50L30 40L60 58L90 34L130 56L170 46L210 62L250 38L290 54L330 44L370 60L400 48V120H0z"/>
+    <path class="t-mid" d="M0 90L25 80L50 88L80 72L110 86L150 78L190 92L230 76L270 88L310 74L350 90L400 82V120H0z"/>
+    <path class="t-coral" d="M110 86q5-20-2-36M250 80q-4-18 5-32M352 90q3-14-4-26M58 88q-3-12 3-20"/>
+    <g class="t-sponge"><rect x="150" y="70" width="6" height="16" rx="3"/><rect x="158" y="76" width="5" height="11" rx="2.5"/><rect x="292" y="66" width="6" height="18" rx="3"/></g>
+    ${FLOOR}
+  </g>
+  <g class="tz tz-deep">
+    <path class="t-far" d="M0 76Q100 60 200 72T400 66V120H0z"/>
+    <path class="plume" d="M70 66q-6-14 2-26t-2-28M300 60q6-14-2-26t3-26"/>
+    <path class="t-mid" d="M60 120L66 70L76 70L82 120zM148 120L153 86L161 86L166 120zM290 120L296 64L306 64L312 120zM340 120L343 92L349 92L352 120z"/>
+    <g class="t-vent"><ellipse cx="71" cy="70" rx="6" ry="2.5"/><ellipse cx="157" cy="86" rx="5" ry="2"/><ellipse cx="301" cy="64" rx="6" ry="2.5"/><ellipse cx="346" cy="92" rx="4" ry="1.6"/></g>
+    ${FLOOR}
+    <g class="t-dots"><circle cx="30" cy="112" r="1.4"/><circle cx="118" cy="110" r="1.2"/><circle cx="214" cy="113" r="1.5"/><circle cx="252" cy="109" r="1.1"/><circle cx="380" cy="112" r="1.3"/></g>
+  </g>
+</svg>`;
+
+// 채집 버튼 안의 집게
+export const CLAW = '<svg class="claw" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2v6M8 9h8M9 9q-4 3-3 8l2 3M15 9q4 3 3 8l-2 3M10 14l2 2 2-2"/></svg>';

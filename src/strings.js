@@ -53,7 +53,7 @@ export const STRINGS = {
       gainNow: '지금 기준 +{n}/초',
     },
     log: {
-      title: '무전',
+      title: '승무원 대사',
       start: '장비 점검 끝. 화면의 표본 채집을 눌러 시작해요.',
       hull: '선체 강화 완료. 수심 {d}m 도착!',
       zone: '{zone} 진입. 처음 보는 생물이 많아요.',
@@ -226,7 +226,7 @@ export const STRINGS = {
       gainNow: '+{n}/s right now',
     },
     log: {
-      title: 'Radio',
+      title: 'Crew talk',
       start: 'Gear check done. Tap Collect to get started.',
       hull: 'Hull upgraded. We reached {d}m!',
       zone: 'Entering the {zone}. Lots of creatures we have never seen.',

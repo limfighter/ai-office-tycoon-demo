@@ -8,7 +8,7 @@ import {
 import { clearStorage, exportSave, importSave, loadFromStorage, replaceState, saveToStorage } from './save.js';
 import { DEFAULT_LANG, LANG_KEY, STRINGS, fill } from './strings.js';
 import { formatDuration, formatNumber } from './num.js';
-import { creatureSvg, iconSvg } from './art.js';
+import { CLAW, TERRAIN, creatureSvg, iconSvg } from './art.js';
 import { spriteSvg } from './sprites.js';
 import { frameStep } from './clock.js';
 import { VIEW_OPTIONS, applyView, readView, saveView } from './view.js';
@@ -21,9 +21,10 @@ const defaultStorage = () => {
   }
 };
 
-// 무전을 누가 하는지: 탐사는 성큼, 연구는 궁리, 장비는 뚝딱
+// 누가 말하는지: 탐사는 성큼, 연구는 궁리, 장비는 뚝딱
 const SPEAKER = { ret: 'stride', blueprint: 'tinker', creature: 'stride', creatureAgain: 'stride', codexZone: 'ponder', hull: 'stride', zone: 'stride', research: 'ponder', branch: 'ponder', unlock: 'tinker', milestone: 'tinker', offline: 'tinker', start: 'tinker' };
 const LOG_LINES = 4;
+const TALK_QUEUE = 3;
 
 export function mount(root, {
   seed = Date.now(), demo = false, lang = DEFAULT_LANG, now = () => performance.now(), wallClock = () => Date.now(),
@@ -54,22 +55,24 @@ export function mount(root, {
     </section>
     <section class="sea" data-sea aria-label="${t.seaLabel}">
       <div class="scene" data-scene aria-hidden="true">
-        <span class="ray"></span><span class="ray r2"></span>
-        ${'<span class="speck"></span>'.repeat(10)}${'<span class="bubble"></span>'.repeat(6)}
-        <div class="fleet" data-fleet></div><span class="floor"></span>
+        <span class="ray"></span><span class="ray r2"></span><span class="lamp"></span><span class="lamp l2"></span>
+        <div class="layer">${'<span class="snow"></span>'.repeat(12)}</div><div class="layer">${'<span class="speck"></span>'.repeat(10)}</div>
+        ${TERRAIN}
+        <div class="layer">${'<span class="bubble"></span>'.repeat(6)}</div>
+        <div class="fleet" data-fleet></div>
+        <span class="vignette"></span>
+        <div class="gauge"><span class="g-track"></span><span class="g-mark"><b data-gauge></b></span></div>
       </div>
       <p class="banner" data-banner aria-hidden="true"></p>
       <button type="button" class="collect" data-tap aria-label="${t.tapLabel}">
-        <span>${t.tap}</span><strong data-tap-value></strong>
+        ${CLAW}<span>${t.tap}</span><strong data-tap-value></strong>
       </button>
       <p class="auto-note" data-auto-note></p>
+      <div class="talk" data-talk aria-hidden="true"></div>
+      <ul class="sr-only" data-log aria-live="polite" aria-label="${t.log.title}"></ul>
       <div class="fx" data-fx aria-hidden="true"></div>
     </section>
     <section class="goal" data-goal></section>
-    <section class="radio">
-      <h2>${t.log.title}</h2>
-      <ul data-log aria-live="polite"></ul>
-    </section>
     <div class="columns">
       <section class="gear" data-gear-box>
         <h2>${t.gear.title}</h2>
@@ -121,21 +124,42 @@ export function mount(root, {
     gearBox: $('[data-gear-box]'), labBox: $('[data-lab-box]'), dockMoney: $('[data-dock-money]'),
     dockGear: $('[data-dock-gear]'), dockLab: $('[data-dock-lab]'), overlay: $('[data-overlay]'),
     code: $('[data-code]'), saveMsg: $('[data-save-msg]'), boost: $('[data-boost]'), fleet: $('[data-fleet]'),
-    banner: $('[data-banner]'), codex: $('[data-codex]'), bp: $('[data-bp]'),
+    banner: $('[data-banner]'), codex: $('[data-codex]'), bp: $('[data-bp]'), gauge: $('[data-gauge]'), talk: $('[data-talk]'),
   };
 
-  // ── 무전 ──
+  // ── 승무원 대사 ──
+  // 사건이 생기면 말한 승무원 얼굴과 말풍선이 바다 장면 아래에 잠깐 떴다 사라진다.
+  // 겹치면 차례로 보여 주고, 화면 낭독기는 숨은 목록으로 읽는다.
   const log = [];
+  const talkQueue = [];
+  let talkTimer = null;
   function say(kind, values = {}) {
-    log.unshift({ kind, text: fill(t.log[kind], values) });
+    const line = { kind, who: SPEAKER[kind], text: fill(t.log[kind], values) };
+    log.unshift(line);
     log.length = Math.min(log.length, LOG_LINES);
     renderLog();
+    talkQueue.push(line);
+    if (talkQueue.length > TALK_QUEUE) talkQueue.splice(0, talkQueue.length - TALK_QUEUE);
+    if (!talkTimer) nextTalk();
+  }
+  function nextTalk() {
+    const line = talkQueue.shift();
+    if (!line) {
+      talkTimer = null;
+      el.talk.classList.remove('show');
+      return;
+    }
+    const who = line.who;
+    el.talk.className = `talk crew-${who}`;
+    el.talk.innerHTML = `<span class="face">${spriteSvg(who)}</span><p><b>${t.crew[who].name}</b><span>${line.text}</span></p>`;
+    void el.talk.offsetWidth;
+    el.talk.classList.add('show');
+    // 긴 대사는 조금 더 오래, 뒤에 기다리는 대사가 있으면 조금 빨리
+    const ms = Math.min(5200, 2200 + line.text.length * 45) - (talkQueue.length ? 600 : 0);
+    talkTimer = setTimeout(nextTalk, ms);
   }
   function renderLog() {
-    el.log.innerHTML = log.map((l, i) => {
-      const who = SPEAKER[l.kind];
-      return `<li class="crew-${who}${i === 0 ? ' fresh' : ''}"><span class="who">${spriteSvg(who)}<b>${t.crew[who].name}</b></span><span>${l.text}</span></li>`;
-    }).join('');
+    el.log.innerHTML = log.map((l, i) => `<li class="crew-${l.who}${i === 0 ? ' fresh' : ''}">${t.crew[l.who].name}: ${l.text}</li>`).join('');
   }
 
   // ── 위쪽 숫자 ──
@@ -145,6 +169,7 @@ export function mount(root, {
     el.dockMoney.textContent = el.credits.textContent;
     el.rate.textContent = `+${num(rate)}${t.perSec}`;
     el.depth.textContent = `${depthOf(state).toLocaleString(t.locale)}${t.meters}`;
+    el.gauge.textContent = el.depth.textContent;
     const zone = zoneOf(state);
     el.zone.textContent = t.zones[zone];
     el.sea.dataset.zone = zone;
@@ -218,7 +243,7 @@ export function mount(root, {
       const cards = ids.map((id) => (state.codex.includes(id)
         ? `<li class="codex-card"><span class="art">${creatureSvg(id)}</span><b>${t.creatures[id].name}</b><small>${t.creatures[id].desc}</small></li>`
         : `<li class="codex-card unknown"><span class="art">${creatureSvg(id)}</span><b>${t.codex.unknown}</b><small>${fill(t.codex.where, { zone: t.zones[zone] })}</small></li>`)).join('');
-      return `<div class="codex-zone${done.includes(zone) ? ' done' : ''}"><h3>${t.zones[zone]} <span>${status}</span></h3><ul>${cards}</ul></div>`;
+      return `<div class="codex-zone${done.includes(zone) ? ' done' : ''}" data-zone="${zone}"><h3>${t.zones[zone]} <span>${status}</span></h3><ul>${cards}</ul></div>`;
     }).join('');
   }
 
@@ -375,7 +400,10 @@ export function mount(root, {
     const d = target.dataset;
     if ('tap' in d) {
       const r = tap(state);
-      if (r.ok) pop(`+${num(r.value)}`);
+      if (r.ok) {
+        pop(`+${num(r.value)}`);
+        ripple();
+      }
       renderHud();
       return;
     }
@@ -602,6 +630,14 @@ export function mount(root, {
     node.style.setProperty('--dx', `${Math.round((Math.random() - 0.5) * 80)}px`);
     el.fx.append(node);
     setTimeout(() => node.remove(), 1100);
+  }
+
+  // 채집 버튼에서 물결이 퍼진다
+  function ripple() {
+    const node = document.createElement('span');
+    node.className = 'ripple';
+    el.fx.append(node);
+    setTimeout(() => node.remove(), 800);
   }
 
   let last = now();
