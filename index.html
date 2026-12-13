@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Office Tycoon</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="app"></main>
+  <script type="module">
+    import { mount } from './src/ui.js';
+    import { EDITION } from './src/edition.js';
+    import { LANG_KEY, pickLang } from './src/strings.js';
+    const params = new URLSearchParams(location.search);
+    const seed = Number(params.get('seed')) || Date.now();
+    let saved = null;
+    try { saved = localStorage.getItem(LANG_KEY); } catch {}
+    const lang = pickLang(params.get('lang') || saved, navigator.languages || [navigator.language]);
+    window.__game = mount(document.getElementById('app'), { seed, lang, demo: EDITION === 'demo' });
+  </script>
+</body>
+</html>
