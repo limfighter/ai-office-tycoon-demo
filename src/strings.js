@@ -16,7 +16,7 @@ export const STRINGS = {
     tap: '표본 채집',
     tapLabel: '표본을 손으로 채집하기',
     seaLabel: '바다 속 기지',
-    autoTapping: '자동 운항 중',
+    autoTapping: '자동 운항 중 · 수입의 {p}%',
     creatureLabel: '빛나는 생물이 지나가요. 눌러서 기록하기',
     boost: '생산 ×{m} · {t}',
     banner: '{d}m 돌파',
@@ -82,6 +82,7 @@ export const STRINGS = {
       unknown: '???',
       where: '{zone}에 살아요',
     },
+    found: { title: '새 생물 발견', count: '{zone} 도감 {n}/{total}' },
     ret: {
       button: '귀환하기',
       gain: '지금 돌아가면 탐사 기록 +{n} (생산 +{p}%)',
@@ -167,6 +168,9 @@ export const STRINGS = {
     restart: '처음부터 다시',
     end: {
       title: '데모 끝: 심해층 도착!',
+      badge: '도달 배지',
+      signalTitle: '미확인 신호',
+      signal: '1,000m 아래 더 깊은 곳에서 일정한 박동 신호가 잡혀요. 무엇이 보내는지는 아직 몰라요.',
       body: '1,000m 심해층에 닿았어요. 정식판에서는 해저 정거장과 더 깊은 구역, 새 생물들이 기다려요.',
       stats: '플레이 {t} · 귀환 {r}번 · 도감 {c}/{total} · 탐사 기록 {n}개',
       codeLabel: '정식판에서 이어 할 저장 코드',
@@ -189,7 +193,7 @@ export const STRINGS = {
     tap: 'Collect',
     tapLabel: 'Collect a sample by hand',
     seaLabel: 'Base under the sea',
-    autoTapping: 'Autopilot on',
+    autoTapping: 'Autopilot · {p}% of income',
     creatureLabel: 'A glowing creature is passing. Tap to record it',
     boost: 'Output ×{m} · {t}',
     banner: '{d}m reached',
@@ -255,6 +259,7 @@ export const STRINGS = {
       unknown: '???',
       where: 'Lives in the {zone}',
     },
+    found: { title: 'New creature', count: '{zone} log {n}/{total}' },
     ret: {
       button: 'Return',
       gain: 'Return now for +{n} survey records (output +{p}%)',
@@ -340,6 +345,9 @@ export const STRINGS = {
     restart: 'Start over',
     end: {
       title: 'Demo complete: Midnight Zone reached!',
+      badge: 'Depth badge',
+      signalTitle: 'Unknown signal',
+      signal: 'A steady pulse is coming from somewhere below 1,000m. Nobody knows yet what is sending it.',
       body: 'You reached the 1,000m Midnight Zone. The full game adds seafloor stations, deeper zones and new creatures.',
       stats: 'Played {t} · Returns {r} · Log {c}/{total} · Survey records {n}',
       codeLabel: 'Save code to continue in the full game',

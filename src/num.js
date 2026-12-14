@@ -17,8 +17,10 @@ export function formatNumber(n, units = EN_UNITS) {
     if (a >= size) return `${sign}${short(a / size)}${unit}`;
   }
   // 작은 수: 10 아래는 소수 한 자리까지만
-  if (a < 10 && a % 1 !== 0) return `${sign}${(Math.floor(a * 10) / 10).toString()}`;
-  return `${sign}${Math.floor(a).toLocaleString('en-US')}`;
+  const value = a < 10 && a % 1 !== 0 ? Math.floor(a * 10) / 10 : Math.floor(a);
+  // 0으로 보이면 부호를 붙이지 않는다 (예: -0.05가 -0으로 나오던 것)
+  if (value === 0) return '0';
+  return `${sign}${value.toLocaleString('en-US')}`;
 }
 
 // 남은 시간 표기 (초를 받아 짧게). u: { s, m, h } 단위 글자

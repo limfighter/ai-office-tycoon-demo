@@ -44,7 +44,7 @@ export const SEA = Object.freeze({
     propeller: Object.freeze({ cost: 120, unlockHull: 0, effect: Object.freeze({ producer: 'drone', mult: 2 }) }),
     claw: Object.freeze({ cost: 300, unlockHull: 1, effect: Object.freeze({ tapMult: 2, tapShare: 0.05 }) }),
     coating: Object.freeze({ cost: 1500, unlockHull: 2, effect: Object.freeze({ producer: 'net', mult: 2 }) }),
-    autopilot: Object.freeze({ cost: 4000, unlockHull: 3, effect: Object.freeze({ autoTapsPerSec: 4 }) }),
+    autopilot: Object.freeze({ cost: 2000, unlockHull: 3, effect: Object.freeze({ autoTapsPerSec: 4 }) }),
     drill: Object.freeze({ cost: 20000, unlockHull: 4, effect: Object.freeze({ producer: 'crawler', mult: 2 }) }),
     sonar: Object.freeze({ cost: 30000, unlockHull: 4, effect: Object.freeze({ discoveryMult: 2 }) }),
     contract: Object.freeze({ cost: 80000, unlockHull: 5, effect: Object.freeze({ allMult: 1.5 }) }),

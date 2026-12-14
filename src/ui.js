@@ -1,16 +1,17 @@
 // 브라우저 화면. 규칙은 sea.js에 있고 여기서는 보여 주고 누른 것만 전한다.
 import { SEA } from './balance.js';
 import {
-  BLUEPRINT_IDS, BRANCH_ZONES, CREATURE_IDS, PRODUCER_IDS, RESEARCH_IDS, applyOffline, autoTapsPerSec, branchOffer, buyHull, buyProducer,
+  BLUEPRINT_IDS, BRANCH_ZONES, CREATURE_IDS, PRODUCER_IDS, RESEARCH_IDS, applyOffline, autoTapsPerSec, autopilotShare, branchOffer, buyHull, buyProducer,
   blueprintOffer, buyBlueprint, buyResearch, catchCreature, doReturn, returnOffer, chooseBranch, completeZones, createSea, depthOf, hullOffer, incomePerSec, isProducerUnlocked, nextMilestone, producerOffer, producerRate,
   researchOffer, secondsUntil, tap, tapValue, tickSea, zoneOf,
 } from './sea.js';
 import { clearStorage, exportSave, importSave, loadFromStorage, replaceState, saveToStorage } from './save.js';
 import { DEFAULT_LANG, LANG_KEY, STRINGS, fill } from './strings.js';
 import { formatDuration, formatNumber } from './num.js';
-import { CLAW, TERRAIN, creatureSvg, iconSvg } from './art.js';
+import { BASE, CLAW, TERRAIN, creatureStyle, creatureSvg, iconSvg } from './art.js';
 import { spriteSvg } from './sprites.js';
 import { frameStep } from './clock.js';
+import { seaColors, zoneProgress } from './seacolor.js';
 import { VIEW_OPTIONS, applyView, readView, saveView } from './view.js';
 
 const defaultStorage = () => {
@@ -25,6 +26,10 @@ const defaultStorage = () => {
 const SPEAKER = { ret: 'stride', blueprint: 'tinker', creature: 'stride', creatureAgain: 'stride', codexZone: 'ponder', hull: 'stride', zone: 'stride', research: 'ponder', branch: 'ponder', unlock: 'tinker', milestone: 'tinker', offline: 'tinker', start: 'tinker' };
 const LOG_LINES = 4;
 const TALK_QUEUE = 3;
+// 창 밑 자막 띠에 띄우는 큰 사건. 나머지 대사는 화면 낭독기용 목록에만 남는다.
+const SHOWN = new Set(['start', 'offline', 'hull', 'creature', 'codexZone', 'ret']);
+
+const MAX_DEPTH = SEA.hull[SEA.hull.length - 1].depth;
 
 export function mount(root, {
   seed = Date.now(), demo = false, lang = DEFAULT_LANG, now = () => performance.now(), wallClock = () => Date.now(),
@@ -41,6 +46,7 @@ export function mount(root, {
   }
   // 이 브라우저에 저장된 게임이 있으면 이어서 하고, 자리를 비운 동안 모은 것을 더한다
   const state = loadFromStorage(storage, { demo }) ?? createSea({ seed, demo });
+  const continuing = Boolean(state.savedAt);
   const away = state.savedAt ? applyOffline(state, wallClock() - state.savedAt) : { credits: 0 };
   let amount = 1;
 
@@ -59,19 +65,21 @@ export function mount(root, {
         <div class="layer">${'<span class="snow"></span>'.repeat(12)}</div><div class="layer">${'<span class="speck"></span>'.repeat(10)}</div>
         ${TERRAIN}
         <div class="layer">${'<span class="bubble"></span>'.repeat(6)}</div>
+        <div class="base" data-base>${BASE}</div>
         <div class="fleet" data-fleet></div>
         <span class="vignette"></span>
-        <div class="gauge"><span class="g-track"></span><span class="g-mark"><b data-gauge></b></span></div>
+        <b class="depth-tag" data-gauge></b>
       </div>
       <p class="banner" data-banner aria-hidden="true"></p>
       <button type="button" class="collect" data-tap aria-label="${t.tapLabel}">
         ${CLAW}<span>${t.tap}</span><strong data-tap-value></strong>
       </button>
       <p class="auto-note" data-auto-note></p>
-      <div class="talk" data-talk aria-hidden="true"></div>
+      <div class="found" data-found aria-hidden="true"></div>
       <ul class="sr-only" data-log aria-live="polite" aria-label="${t.log.title}"></ul>
       <div class="fx" data-fx aria-hidden="true"></div>
     </section>
+    <div class="talk" data-talk aria-hidden="true"></div>
     <section class="goal" data-goal></section>
     <div class="columns">
       <section class="gear" data-gear-box>
@@ -123,13 +131,13 @@ export function mount(root, {
     goal: $('[data-goal]'), log: $('[data-log]'), gear: $('[data-gear]'), branch: $('[data-branch]'), lab: $('[data-lab]'),
     gearBox: $('[data-gear-box]'), labBox: $('[data-lab-box]'), dockMoney: $('[data-dock-money]'),
     dockGear: $('[data-dock-gear]'), dockLab: $('[data-dock-lab]'), overlay: $('[data-overlay]'),
-    code: $('[data-code]'), saveMsg: $('[data-save-msg]'), boost: $('[data-boost]'), fleet: $('[data-fleet]'),
-    banner: $('[data-banner]'), codex: $('[data-codex]'), bp: $('[data-bp]'), gauge: $('[data-gauge]'), talk: $('[data-talk]'),
+    code: $('[data-code]'), saveMsg: $('[data-save-msg]'), boost: $('[data-boost]'), fleet: $('[data-fleet]'), base: $('[data-base]'),
+    banner: $('[data-banner]'), codex: $('[data-codex]'), bp: $('[data-bp]'), gauge: $('[data-gauge]'), talk: $('[data-talk]'), found: $('[data-found]'),
   };
 
   // ── 승무원 대사 ──
-  // 사건이 생기면 말한 승무원 얼굴과 말풍선이 바다 장면 아래에 잠깐 떴다 사라진다.
-  // 겹치면 차례로 보여 주고, 화면 낭독기는 숨은 목록으로 읽는다.
+  // 큰 사건(수심 돌파, 첫 발견, 도감 완성, 귀환)만 관측창 밑 한 줄 자막으로 잠깐 띄운다.
+  // 겹치면 차례로 보여 주고, 화면 낭독기는 숨은 목록으로 모든 대사를 읽는다.
   const log = [];
   const talkQueue = [];
   let talkTimer = null;
@@ -138,6 +146,7 @@ export function mount(root, {
     log.unshift(line);
     log.length = Math.min(log.length, LOG_LINES);
     renderLog();
+    if (!SHOWN.has(kind)) return;
     talkQueue.push(line);
     if (talkQueue.length > TALK_QUEUE) talkQueue.splice(0, talkQueue.length - TALK_QUEUE);
     if (!talkTimer) nextTalk();
@@ -151,7 +160,7 @@ export function mount(root, {
     }
     const who = line.who;
     el.talk.className = `talk crew-${who}`;
-    el.talk.innerHTML = `<span class="face">${spriteSvg(who)}</span><p><b>${t.crew[who].name}</b><span>${line.text}</span></p>`;
+    el.talk.innerHTML = `<span class="face">${spriteSvg(who)}</span><p><b>${t.crew[who].name}</b> <span>${line.text}</span></p>`;
     void el.talk.offsetWidth;
     el.talk.classList.add('show');
     // 긴 대사는 조금 더 오래, 뒤에 기다리는 대사가 있으면 조금 빨리
@@ -163,6 +172,7 @@ export function mount(root, {
   }
 
   // ── 위쪽 숫자 ──
+  let seaDepth = -1;
   function renderHud() {
     const rate = incomePerSec(state);
     el.credits.textContent = num(state.credits);
@@ -173,9 +183,15 @@ export function mount(root, {
     const zone = zoneOf(state);
     el.zone.textContent = t.zones[zone];
     el.sea.dataset.zone = zone;
-    el.sea.style.setProperty('--depth', String(Math.min(1, depthOf(state) / 1000)));
+    const d = depthOf(state);
+    if (d !== seaDepth) {
+      seaDepth = d;
+      const c = seaColors(d);
+      for (const [k, v] of Object.entries({ '--depth': String(Math.min(1, d / 1000)), '--sea-top': c.top, '--sea-bot': c.bot,
+        '--far': c.far, '--mid': c.mid, '--near': c.near, '--pz': zoneProgress(d, SEA.zones, MAX_DEPTH).toFixed(3) })) el.sea.style.setProperty(k, v);
+    }
     el.tapValue.textContent = `+${num(tapValue(state))}`;
-    el.autoNote.textContent = autoTapsPerSec(state) > 0 ? t.autoTapping : '';
+    el.autoNote.textContent = autoTapsPerSec(state) > 0 ? fill(t.autoTapping, { p: Math.round(autopilotShare(state) * 100) }) : '';
     el.boost.textContent = state.boostMs > 0 ? fill(t.boost, { m: SEA.discovery.boostMult, t: dur(Math.ceil(state.boostMs / 1000)) }) : '';
     el.sea.classList.toggle('boosted', state.boostMs > 0);
   }
@@ -199,6 +215,15 @@ export function mount(root, {
     el.fleet.innerHTML = parts.join('');
   }
 
+  // 장비를 사면 기지 밑 해치에서 그 장비가 나가 바다로 사라진다
+  function launch(id) {
+    const n = document.createElement('span');
+    n.className = 'launch';
+    n.innerHTML = iconSvg(id);
+    el.base.append(n);
+    setTimeout(() => n.remove(), 1700);
+  }
+
   // ── 생물 발견: 지나가는 동안만 누를 수 있다 ──
   let creatureNode = null;
   function renderCreature() {
@@ -211,6 +236,7 @@ export function mount(root, {
       creatureNode.dataset.creature = c.id;
       creatureNode.setAttribute('aria-label', t.creatureLabel);
       creatureNode.innerHTML = creatureSvg(c.id);
+      creatureNode.setAttribute('style', creatureStyle(c.id));
       // 남은 시간에 맞춰 헤엄치는 위치를 맞춘다 (다시 열었을 때도 이어지게)
       const total = SEA.discovery.visibleMs;
       creatureNode.style.setProperty('--swim', `${total}ms`);
@@ -220,6 +246,21 @@ export function mount(root, {
       creatureNode.remove();
       creatureNode = null;
     }
+  }
+
+  // 처음 잡은 생물: 이름·한 줄 설명·도감 몇 마리째인지를 2~3초 보여 준다 (누르기는 막지 않는다)
+  let foundTimer = 0;
+  function foundCard(id, zone) {
+    const ids = CREATURE_IDS.filter((x) => SEA.creatures[x] === zone);
+    const n = ids.filter((x) => state.codex.includes(x)).length;
+    el.found.innerHTML = `<span class="art" style="${creatureStyle(id)}">${creatureSvg(id)}</span>
+      <span class="found-text"><small>${t.found.title}</small><b>${t.creatures[id].name}</b><span>${t.creatures[id].desc}</span>
+      <em>${fill(t.found.count, { zone: t.zones[zone], n, total: ids.length })}</em></span>`;
+    el.found.classList.remove('show');
+    void el.found.offsetWidth;
+    el.found.classList.add('show');
+    clearTimeout(foundTimer);
+    foundTimer = setTimeout(() => el.found.classList.remove('show'), 2800);
   }
 
   function banner(text) {
@@ -241,7 +282,7 @@ export function mount(root, {
       const status = done.includes(zone) ? fill(t.codex.zoneDone, { p: Math.round(SEA.discovery.codexZoneBonus * 100) })
         : fill(t.codex.found, { n: found, total: ids.length });
       const cards = ids.map((id) => (state.codex.includes(id)
-        ? `<li class="codex-card"><span class="art">${creatureSvg(id)}</span><b>${t.creatures[id].name}</b><small>${t.creatures[id].desc}</small></li>`
+        ? `<li class="codex-card"><span class="art" style="${creatureStyle(id)}">${creatureSvg(id)}</span><b>${t.creatures[id].name}</b><small>${t.creatures[id].desc}</small></li>`
         : `<li class="codex-card unknown"><span class="art">${creatureSvg(id)}</span><b>${t.codex.unknown}</b><small>${fill(t.codex.where, { zone: t.zones[zone] })}</small></li>`)).join('');
       return `<div class="codex-zone${done.includes(zone) ? ' done' : ''}" data-zone="${zone}"><h3>${t.zones[zone]} <span>${status}</span></h3><ul>${cards}</ul></div>`;
     }).join('');
@@ -253,13 +294,16 @@ export function mount(root, {
   function renderGoal() {
     const o = hullOffer(state);
     const r = returnOffer(state);
-    const retOpen = r.reason !== 'depth' && r.reason !== 'demo-ended';
-    const key = JSON.stringify([o.reason === 'money' ? null : o.reason, o.depth, o.cost, retOpen, lang]);
+    // 귀환은 다음 수심이 설계도로 막혔을 때만 크게 권하고, 그 밖엔 작은 보조 버튼, 끝 수심에선 숨긴다
+    const retOpen = r.reason !== 'depth' && r.reason !== 'demo-ended' && o.reason !== 'max';
+    const retBig = retOpen && o.reason === 'blueprint';
+    const key = JSON.stringify([o.reason === 'money' ? null : o.reason, o.depth, o.cost, retOpen, retBig, lang]);
     if (key !== goalKey) {
       goalKey = key;
-      const ret = retOpen ? `
+      const ret = !retOpen ? '' : retBig ? `
       <div class="ret"><p class="ret-gain" data-ret-gain></p><p class="ret-hint">${t.ret.hint}</p>
-        <button type="button" class="up ret-btn" data-return>${t.ret.button}</button></div>` : '';
+        <button type="button" class="up ret-btn" data-return>${t.ret.button}</button></div>` : `
+      <div class="ret ret-sub"><button type="button" class="ret-link" data-return>${t.ret.button}</button><small class="ret-gain" data-ret-gain></small></div>`;
       el.goal.innerHTML = o.reason === 'max' ? `<p class="goal-note">${t.goal.max}</p>${ret}` : `
       <div class="goal-head"><span class="label">${t.goal.title}</span><strong>${o.depth.toLocaleString(t.locale)}${t.meters}</strong><span class="zone">${t.zones[zoneAt(o.depth)]}</span></div>
       <div class="bar"><div class="fill" data-goal-fill></div></div>
@@ -412,6 +456,7 @@ export function mount(root, {
       if (!r.ok) return;
       const v = { name: t.creatures[r.id].name, t: dur(SEA.discovery.boostMs / 1000), m: SEA.discovery.boostMult };
       say(r.isNew ? 'creature' : 'creatureAgain', v);
+      if (r.isNew) foundCard(r.id, r.zone);
       if (r.zoneDone) {
         say('codexZone', { zone: t.zones[r.zone], p: Math.round(SEA.discovery.codexZoneBonus * 100) });
         banner(fill(t.log.codexZone, { zone: t.zones[r.zone], p: Math.round(SEA.discovery.codexZoneBonus * 100) }));
@@ -467,6 +512,7 @@ export function mount(root, {
       const r = buyProducer(state, d.buy, amount);
       if (!r.ok) return;
       track('first-gear');
+      launch(d.buy);
       if (r.milestone) say('milestone', { name: t.producers[d.buy], n: state.owned[d.buy] });
       refresh();
       flash(el.gear.querySelector(`[data-buy="${d.buy}"]`), r.milestone ? 'milestone' : 'bought');
@@ -560,8 +606,14 @@ export function mount(root, {
     creatureNode?.remove();
     creatureNode = null;
     el.overlay.innerHTML = `<div class="end-card" role="dialog" aria-modal="true" aria-labelledby="end-title" data-end>
+      <div class="end-badge" data-end-badge><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+        <circle cx="32" cy="32" r="29" class="bd-ring"/><circle cx="32" cy="32" r="22" class="bd-core"/>
+        <path d="M32 14v8M32 42v8M14 32h8M42 32h8" class="bd-tick"/><circle cx="32" cy="32" r="4" class="bd-dot"/></svg>
+        <p><small>${t.end.badge}</small><b>${MAX_DEPTH.toLocaleString(t.locale)}m · ${t.zones[SEA.zones.filter((z) => z.from <= MAX_DEPTH).at(-1).id]}</b></p></div>
       <h2 id="end-title">${t.end.title}</h2>
       <p>${t.end.body}</p>
+      <div class="end-signal" data-end-signal><span class="sig" aria-hidden="true"><i></i><i></i><i></i></span>
+        <p><b>${t.end.signalTitle}</b> ${t.end.signal}</p></div>
       <p class="end-stats" data-end-stats>${fill(t.end.stats, {
     t: dur(state.timeMs / 1000), r: state.returns, c: state.codex.length, total: CREATURE_IDS.length, n: state.records,
   })}</p>
@@ -687,7 +739,8 @@ export function mount(root, {
     requestAnimationFrame(frame);
   }
 
-  say('start');
+  // 이어 하는 게임이면 시작 대사는 건너뛴다
+  if (!continuing) say('start');
   track('demo-start');
   if (away.credits > 0) say('offline', { n: num(away.credits) });
   refresh();

@@ -10,8 +10,8 @@ export const ICONS = Object.freeze({
   crawler: wrap('<rect x="4" y="8" width="16" height="7" rx="2" class="ic-body"/><circle cx="7" cy="17" r="2" class="ic-dark"/><circle cx="12" cy="17" r="2" class="ic-dark"/><circle cx="17" cy="17" r="2" class="ic-dark"/><path d="M20 10l2-3" class="ic-line"/><circle cx="16" cy="11" r="1.4" class="ic-light"/>'),
   // 둥근 창이 있는 잠수정
   sub: wrap('<ellipse cx="12" cy="13" rx="9" ry="5" class="ic-body"/><rect x="10" y="5" width="4" height="4" rx="1" class="ic-body"/><circle cx="9" cy="13" r="2" class="ic-light"/><circle cx="14.5" cy="13" r="1.4" class="ic-light"/><path d="M21 13h2" class="ic-line"/>'),
-  // 돔 기지
-  station: wrap('<path d="M3 19a9 9 0 0 1 18 0z" class="ic-body"/><rect x="2" y="19" width="20" height="2" class="ic-dark"/><circle cx="9" cy="15" r="1.5" class="ic-light"/><circle cx="15" cy="15" r="1.5" class="ic-light"/>'),
+  // 둥근 창 모듈 셋을 이은 기지
+  station: wrap('<rect x="1" y="11" width="7" height="8" rx="3.5" class="ic-body"/><rect x="8.5" y="8" width="7" height="11" rx="3.5" class="ic-body"/><rect x="16" y="11" width="7" height="8" rx="3.5" class="ic-body"/><circle cx="4.5" cy="15" r="1.3" class="ic-light"/><circle cx="12" cy="12" r="1.3" class="ic-light"/><circle cx="12" cy="16" r="1.3" class="ic-light"/><circle cx="19.5" cy="15" r="1.3" class="ic-light"/>'),
   // 위로 뻗은 엘리베이터
   elevator: wrap('<rect x="9" y="1" width="6" height="22" class="ic-dark"/><rect x="7" y="11" width="10" height="7" rx="1" class="ic-body"/><circle cx="12" cy="14.5" r="1.6" class="ic-light"/>'),
   // 불 켜진 건물 무리
@@ -54,33 +54,55 @@ export const CREATURE_ART = Object.freeze({
   dumbo: sea('<ellipse cx="24" cy="13" rx="8" ry="9" class="cr-body"/><path d="M16 9q-8-4-10 2q4 3 10 1zM32 9q8-4 10 2q-4 3-10 1z" class="cr-glow"/><path d="M18 20q-2 6-6 8M22 21q0 6-2 9M26 21q0 6 2 9M30 20q2 6 6 8" class="cr-line"/><circle cx="21" cy="13" r="1.3" class="cr-eye"/><circle cx="27" cy="13" r="1.3" class="cr-eye"/>'),
 });
 
+// 생물마다 다른 몸 색·빛 색·크기(1 = 78×56). 화면 연출용이라 밸런스 숫자가 아니다.
+export const CREATURE_LOOK = Object.freeze({
+  moonJelly: Object.freeze({ body: '#b9e6ff', glow: '#e9f7ff', size: 0.9, y: 12 }),
+  silverShoal: Object.freeze({ body: '#d5e2ee', glow: '#ffffff', size: 1.05, y: 30 }),
+  seaTurtle: Object.freeze({ body: '#7fd39a', glow: '#c6f5a6', size: 1.15, y: 22 }),
+  sunfish: Object.freeze({ body: '#c9cfe0', glow: '#fff1c2', size: 1.3, y: 8 }),
+  lanternfish: Object.freeze({ body: '#5f86c7', glow: '#7df9ff', size: 0.85, y: 26 }),
+  glassSquid: Object.freeze({ body: '#a8f0ff', glow: '#e7fdff', size: 1.0, y: 14 }),
+  hatchetfish: Object.freeze({ body: '#b8c2d6', glow: '#8cf0ff', size: 0.85, y: 34 }),
+  siphonophore: Object.freeze({ body: '#ff9ac9', glow: '#ffd1ea', size: 1.25, y: 18 }),
+  anglerfish: Object.freeze({ body: '#4d5f86', glow: '#ffe27a', size: 1.2, y: 24 }),
+  gulperEel: Object.freeze({ body: '#5b4f86', glow: '#ff8ad8', size: 1.15, y: 30 }),
+  vampireSquid: Object.freeze({ body: '#b5455f', glow: '#7dd3ff', size: 1.0, y: 12 }),
+  dumbo: Object.freeze({ body: '#ffb08a', glow: '#ffe0cc', size: 0.9, y: 20 }),
+});
+
+// 생물 그림에 그 생물의 색을 입힐 style 문자열
+export function creatureStyle(id) {
+  const l = CREATURE_LOOK[id];
+  return l ? `--cr-body:${l.body};--cr-glow:${l.glow};--cr-size:${l.size};--cr-y:${l.y}%` : '';
+}
+
 export function creatureSvg(id) {
   return CREATURE_ART[id] ?? '';
 }
 
 // 바다 장면 아래쪽 지형. 구역마다 다른 실루엣을 한 그림 안에 두고 CSS로 하나만 보인다.
-// 색은 장면의 --far, --mid, --near 변수에서 온다.
-const FLOOR = '<path class="t-near" d="M0 106Q60 99 120 107T240 103T400 107V120H0z"/>';
+// 색은 장면의 --far, --mid, --near 변수에서 온다. 먼 층·중간 층·바닥을 따로 묶어 수심에 따라 다르게 움직인다(패럴랙스).
+const FLOOR = '<g class="pl pl-near"><path class="t-near" d="M0 106Q60 99 120 107T240 103T400 107V120H0z"/></g>';
 export const TERRAIN = `<svg class="terrain" viewBox="0 0 400 120" preserveAspectRatio="none" aria-hidden="true" focusable="false">
   <g class="tz tz-sunlit">
-    <path class="t-far" d="M0 70Q40 50 80 62T160 58T240 64T320 52T400 60V120H0z"/>
-    <path class="t-mid" d="M0 92Q30 78 60 88Q90 70 120 86Q150 80 180 90Q220 74 260 88Q300 80 340 90Q370 78 400 86V120H0z"/>
-    <path class="t-coral" d="M72 86v-16m0 6l-7-9m7 4l7-10M302 88v-14m0 6l-6-8m6 3l6-9M196 88v-9m0 3l-4-5m4 2l4-6"/>
+    <g class="pl pl-far"><path class="t-far" d="M-20 70Q40 50 80 62T160 58T240 64T320 52T420 60V120H-20z"/></g>
+    <g class="pl pl-mid"><path class="t-mid" d="M0 92Q30 78 60 88Q90 70 120 86Q150 80 180 90Q220 74 260 88Q300 80 340 90Q370 78 400 86V120H0z"/>
+    <path class="t-coral" d="M72 86v-16m0 6l-7-9m7 4l7-10M302 88v-14m0 6l-6-8m6 3l6-9M196 88v-9m0 3l-4-5m4 2l4-6"/></g>
     <g class="kelp"><path class="t-kelp" d="M28 120Q20 100 30 84T24 46"/><path class="t-kelp" d="M40 120Q48 98 38 80T44 56"/><path class="t-kelp" d="M362 120Q354 96 366 78T360 40"/><path class="t-kelp" d="M376 120Q384 100 374 86T380 64"/></g>
     ${FLOOR}
   </g>
   <g class="tz tz-twilight">
-    <path class="t-far" d="M0 50L30 40L60 58L90 34L130 56L170 46L210 62L250 38L290 54L330 44L370 60L400 48V120H0z"/>
-    <path class="t-mid" d="M0 90L25 80L50 88L80 72L110 86L150 78L190 92L230 76L270 88L310 74L350 90L400 82V120H0z"/>
+    <g class="pl pl-far"><path class="t-far" d="M-20 50L30 40L60 58L90 34L130 56L170 46L210 62L250 38L290 54L330 44L370 60L420 48V120H-20z"/></g>
+    <g class="pl pl-mid"><path class="t-mid" d="M0 90L25 80L50 88L80 72L110 86L150 78L190 92L230 76L270 88L310 74L350 90L400 82V120H0z"/>
     <path class="t-coral" d="M110 86q5-20-2-36M250 80q-4-18 5-32M352 90q3-14-4-26M58 88q-3-12 3-20"/>
-    <g class="t-sponge"><rect x="150" y="70" width="6" height="16" rx="3"/><rect x="158" y="76" width="5" height="11" rx="2.5"/><rect x="292" y="66" width="6" height="18" rx="3"/></g>
+    <g class="t-sponge"><rect x="150" y="70" width="6" height="16" rx="3"/><rect x="158" y="76" width="5" height="11" rx="2.5"/><rect x="292" y="66" width="6" height="18" rx="3"/></g></g>
     ${FLOOR}
   </g>
   <g class="tz tz-deep">
-    <path class="t-far" d="M0 76Q100 60 200 72T400 66V120H0z"/>
-    <path class="plume" d="M70 66q-6-14 2-26t-2-28M300 60q6-14-2-26t3-26"/>
+    <g class="pl pl-far"><path class="t-far" d="M-20 76Q100 60 200 72T420 66V120H-20z"/></g>
+    <g class="pl pl-mid"><path class="plume" d="M70 66q-6-14 2-26t-2-28M300 60q6-14-2-26t3-26"/>
     <path class="t-mid" d="M60 120L66 70L76 70L82 120zM148 120L153 86L161 86L166 120zM290 120L296 64L306 64L312 120zM340 120L343 92L349 92L352 120z"/>
-    <g class="t-vent"><ellipse cx="71" cy="70" rx="6" ry="2.5"/><ellipse cx="157" cy="86" rx="5" ry="2"/><ellipse cx="301" cy="64" rx="6" ry="2.5"/><ellipse cx="346" cy="92" rx="4" ry="1.6"/></g>
+    <g class="t-vent"><ellipse cx="71" cy="70" rx="6" ry="2.5"/><ellipse cx="157" cy="86" rx="5" ry="2"/><ellipse cx="301" cy="64" rx="6" ry="2.5"/><ellipse cx="346" cy="92" rx="4" ry="1.6"/></g></g>
     ${FLOOR}
     <g class="t-dots"><circle cx="30" cy="112" r="1.4"/><circle cx="118" cy="110" r="1.2"/><circle cx="214" cy="113" r="1.5"/><circle cx="252" cy="109" r="1.1"/><circle cx="380" cy="112" r="1.3"/></g>
   </g>
@@ -88,3 +110,15 @@ export const TERRAIN = `<svg class="terrain" viewBox="0 0 400 120" preserveAspec
 
 // 채집 버튼 안의 집게
 export const CLAW = '<svg class="claw" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2v6M8 9h8M9 9q-4 3-3 8l2 3M15 9q4 3 3 8l-2 3M10 14l2 2 2-2"/></svg>';
+
+// 관측창 오른쪽 아래의 기지: 둥근 창이 많은 모듈 셋을 짧은 통로로 이었다. 가운데 모듈 밑에 해치가 있다.
+const winRow = (x0, y, n, gap) => Array.from({ length: n }, (_, i) => `<circle cx="${x0 + i * gap}" cy="${y}" r="3.2" class="b-win"/>`).join('');
+export const BASE = `<svg class="base-art" viewBox="0 0 160 70" aria-hidden="true" focusable="false">
+  <rect x="34" y="40" width="16" height="8" class="b-tube"/><rect x="110" y="40" width="16" height="8" class="b-tube"/>
+  <rect x="4" y="30" width="34" height="28" rx="14" class="b-mod"/>
+  <rect x="46" y="16" width="68" height="44" rx="22" class="b-mod"/>
+  <rect x="122" y="30" width="34" height="28" rx="14" class="b-mod"/>
+  ${winRow(14, 44, 2, 14)}${winRow(60, 32, 5, 10)}${winRow(65, 46, 4, 10)}${winRow(132, 44, 2, 14)}
+  <rect x="70" y="58" width="20" height="5" rx="2" class="b-hatch"/>
+  <rect x="78" y="62" width="4" height="8" class="b-tube"/>
+</svg>`;

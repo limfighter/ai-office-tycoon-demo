@@ -104,6 +104,13 @@ export function incomePerSec(state, b = SEA) {
   return raw * boostMult(state, b);
 }
 
+// 초당 수입 가운데 자동 운항이 벌어 오는 몫 (0~1)
+export function autopilotShare(state, b = SEA) {
+  const auto = autoTapsPerSec(state, b) * tapValue(state, b);
+  const total = baseIncome(state, b) + auto;
+  return total > 0 ? auto / total : 0;
+}
+
 export function boostMult(state, b = SEA) {
   return state.boostMs > 0 && b.discovery ? b.discovery.boostMult : 1;
 }
