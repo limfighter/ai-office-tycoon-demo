@@ -30,11 +30,30 @@ export function createSea({ seed = 1, demo = false, b = SEA } = {}) {
     // 생물 발견(새 판 3)
     codex: [],
     boostMs: 0,
-    // 지금 지나가는 생물 { id, untilMs }와 다음 생물이 나올 게임 시각
+    // 지금 지나가는 생물 { id, untilMs }와 다음 생물이 나올 게임 시각, 지금까지 지나간 마릿수(warmup 판단용)
     creature: null,
     nextCreatureMs: b.discovery?.firstMs ?? 0,
+    creaturesSeen: 0,
     demo: Boolean(demo),
     demoEnded: false,
+    ...fullFields(),
+  };
+}
+
+// 정식판 장치(docs/full-edition.md 3·4절)가 쓰는 칸. 규칙은 #107·#108에서 붙는다.
+// 데모에서도 같은 모양으로 들고 있어야 데모 저장을 정식판에서 그대로 이어 갈 수 있다.
+export const CREW_IDS = Object.freeze(['ponder', 'stride', 'tinker']);
+export const CREW_POSTS = Object.freeze(['lab', 'watch', 'shop', 'helm']);
+export function fullFields() {
+  return {
+    // 승무원마다 앉은 자리(없으면 null)와 이동이 끝나는 게임 시각
+    crew: Object.fromEntries(CREW_IDS.map((id) => [id, { post: null, readyMs: 0 }])),
+    // 전진 기지: 열렸는지, 다음 귀환 때 어디서 시작할지
+    outpost: { open: false, startAt: 'surface', run: 'surface' },
+    // 신호 추적: 모은 조각, 자동 삼각측량 진행(0~1), 다음 고리가 나올 게임 시각(null이면 아직 안 열림)
+    signal: { fragments: 0, auto: 0, nextMs: null },
+    // 엔딩에 닿은 게임 시각
+    ending: null,
   };
 }
 
@@ -43,6 +62,7 @@ const hasResearch = (state, id) => state.research.includes(id);
 // 지금 켜진 효과 목록 (연구 + 고른 갈래)
 function effects(state, b = SEA) {
   const list = state.research.map((id) => b.research[id]?.effect).filter(Boolean);
+  list.push(...crewEffects(state, b));
   for (const [zone, pick] of Object.entries(state.branches)) {
     const e = b.branches[zone]?.options[pick];
     if (e) list.push(e);
@@ -80,7 +100,7 @@ export function producerRate(state, id, b = SEA) {
 
 // 장비만의 초당 수입 (자동 운항, 생물 발견 효과 빼고)
 export function baseIncome(state, b = SEA) {
-  return PRODUCER_IDS.reduce((sum, id) => sum + producerRate(state, id, b), 0);
+  return Object.keys(b.producers).reduce((sum, id) => sum + producerRate(state, id, b), 0);
 }
 
 // 손으로 한 번 누르면 받는 크레딧: 기본 × 집게 배수 × 수심 보너스 + 초당 수입의 일부
@@ -137,6 +157,7 @@ export function tickSea(state, dtMs, b = SEA) {
   earn(state, incomePerSec(state, b) * (dt / 1000));
   if (state.boostMs > 0) state.boostMs = Math.max(0, state.boostMs - dt);
   if (b.discovery) tickCreature(state, events, b);
+  if (b.signal) tickSignal(state, events, b);
   return events;
 }
 
@@ -148,7 +169,12 @@ function discoveryMult(state, b) {
 
 function scheduleNext(state, b) {
   const d = b.discovery;
-  const gap = d.gapMinMs + nextRandom(state) * (d.gapMaxMs - d.gapMinMs);
+  // 처음 몇 마리는 짧은 간격으로: 첫 3분 안에 생물을 여러 번 만나게 한다
+  const w = d.warmup;
+  const warm = Boolean(w) && (state.creaturesSeen ?? 0) < w.count;
+  const gapMin = warm ? w.gapMinMs : d.gapMinMs;
+  const gapMax = warm ? w.gapMaxMs : d.gapMaxMs;
+  const gap = gapMin + nextRandom(state) * (gapMax - gapMin);
   state.nextCreatureMs = state.timeMs + gap / discoveryMult(state, b);
 }
 
@@ -175,6 +201,7 @@ function tickCreature(state, events, b) {
   if (state.timeMs < state.nextCreatureMs) return;
   const id = pickCreature(state, b);
   state.creature = { id, untilMs: state.timeMs + b.discovery.visibleMs };
+  state.creaturesSeen = (state.creaturesSeen ?? 0) + 1;
   events.push({ type: 'creature', id });
 }
 
@@ -185,7 +212,8 @@ export function catchCreature(state, b = SEA) {
   const zone = b.creatures[c.id];
   const isNew = !state.codex.includes(c.id);
   if (isNew) state.codex.push(c.id);
-  state.boostMs = Math.max(state.boostMs, b.discovery.boostMs);
+  const boostTime = effects(state, b).reduce((m, e) => m * (e.boostTimeMult ?? 1), 1);
+  state.boostMs = Math.max(state.boostMs, b.discovery.boostMs * boostTime);
   state.creature = null;
   scheduleNext(state, b);
   const zoneDone = isNew && completeZones(state, b).includes(zone);
@@ -269,10 +297,11 @@ export function zoneOf(state, b = SEA) {
 export function hullOffer(state, b = SEA) {
   const next = b.hull[state.hull + 1];
   if (!next) return { ok: false, reason: 'max' };
-  const detail = { level: state.hull + 1, depth: next.depth, cost: next.cost, requires: next.requires ?? null };
+  const detail = { level: state.hull + 1, depth: next.depth, cost: Math.ceil(next.cost * costMult(state, b)), requires: next.requires ?? null };
   if (next.requires && !state.blueprints.includes(next.requires)) return { ok: false, reason: 'blueprint', ...detail };
+  if (next.signal && (state.signal?.fragments ?? 0) < next.signal) return { ok: false, reason: 'signal', need: next.signal, have: state.signal?.fragments ?? 0, ...detail };
   if (state.demoEnded) return { ok: false, reason: 'demo-ended', ...detail };
-  const ok = state.credits >= next.cost;
+  const ok = state.credits >= detail.cost;
   return { ok, reason: ok ? null : 'money', ...detail };
 }
 
@@ -283,14 +312,41 @@ export function buyHull(state, b = SEA) {
   state.credits -= offer.cost;
   state.hull += 1;
   const zone = zoneOf(state, b);
-  const unlocked = PRODUCER_IDS.filter((id) => b.producers[id].unlockHull === state.hull && isProducerUnlocked(state, id, b));
+  const unlocked = Object.keys(b.producers).filter((id) => b.producers[id].unlockHull === state.hull && isProducerUnlocked(state, id, b));
   // 데모판은 심해층에 닿으면 끝난다. 저장 코드를 정식판에 넣으면 이어진다
+  const outpostOpened = Boolean(b.outpost && state.outpost && !state.outpost.open && state.hull >= b.outpost.unlockHull);
+  if (outpostOpened) state.outpost.open = true;
+  const signalOpened = Boolean(b.signal && state.signal && state.hull === b.signal.unlockHull && state.signal.nextMs === null && state.signal.fragments < b.signal.need);
   const demoEnd = state.demo && state.hull >= b.demoEndHull;
   if (demoEnd) {
     state.demoEnded = true;
     state.creature = null;
   }
-  return { ...offer, newZone: zone !== zoneBefore ? zone : null, unlocked, demoEnd };
+  // 정식판 엔딩: 신호 조각이 있어야 살 수 있는 마지막 선체(해구 바닥)를 산 순간 한 번만 남긴다.
+  // 데모 표의 마지막 선체는 신호 조건이 없어서 엔딩이 되지 않는다.
+  const ending = Boolean(!state.demo && b.signal && state.hull === b.hull.length - 1 && !state.ending);
+  if (ending) state.ending = { atMs: state.timeMs };
+  return { ...offer, newZone: zone !== zoneBefore ? zone : null, unlocked, demoEnd, outpostOpened, signalOpened, ending };
+}
+
+// 엔딩 요약 (화면과 테스트가 같은 숫자를 본다). 아직 엔딩 전이면 null
+export function endingView(state, b = SEA) {
+  if (!state.ending) return null;
+  return {
+    atMs: state.ending.atMs,
+    seen: Boolean(state.ending.seen),
+    depth: depthOf(state, b),
+    codex: state.codex.length,
+    codexTotal: Object.keys(b.creatures).length,
+    returns: state.returns,
+  };
+}
+
+// 계속 보기: 엔딩 화면을 닫고 그대로 이어서 논다. 새로 고쳐도 다시 뜨지 않게 본 것으로 남긴다
+export function dismissEnding(state) {
+  if (!state.ending) return { ok: false, reason: 'none' };
+  state.ending.seen = true;
+  return { ok: true };
 }
 
 // ── 연구 ─────────────────────────────────────────────
@@ -310,9 +366,10 @@ export function researchOffer(state, id, b = SEA) {
   if (state.hull < r.unlockHull) return { ok: false, reason: 'locked', unlockHull: r.unlockHull };
   const gain = gainOf(state, () => state.research.push(id), b);
   state.research.pop();
-  const detail = { id, cost: r.cost, gain, payback: gain > 0 ? r.cost / gain : Infinity };
+  const cost = Math.ceil(r.cost * costMult(state, b));
+  const detail = { id, cost, gain, payback: gain > 0 ? cost / gain : Infinity };
   if (state.demoEnded) return { ok: false, reason: 'demo-ended', ...detail };
-  const ok = state.credits >= r.cost;
+  const ok = state.credits >= cost;
   return { ok, reason: ok ? null : 'money', ...detail };
 }
 
@@ -369,20 +426,30 @@ export function applyOffline(state, elapsedMs, b = SEA) {
 }
 
 // 다음 목표까지 남은 시간(초). 돈이 이미 있으면 0
-export function secondsUntil(state, cost, b = SEA) {
+// extraPerSec: 화면의 초당 수입에 안 잡히는 것(손으로 누르는 몫)을 더해 잴 때 쓴다
+export function secondsUntil(state, cost, b = SEA, extraPerSec = 0) {
   if (state.credits >= cost) return 0;
-  const rate = incomePerSec(state, b);
+  const rate = incomePerSec(state, b) + Math.max(0, extraPerSec);
   return rate > 0 ? (cost - state.credits) / rate : Infinity;
 }
 
 // ── 귀환과 기지 설계도 ─────────────────────────────────
 
-export function recordsFor(runEarned, b = SEA) {
-  return Math.floor(Math.sqrt(Math.max(0, runEarned) / b.records.divisor));
+// 이번 잠수에서 번 크레딧으로 받는 탐사 기록. 정식판 표에 상한(capByHull)이 있으면 선체 단계에 맞춰 자른다 (#109)
+export function recordsFor(runEarned, b = SEA, hull = null) {
+  const raw = Math.floor(Math.sqrt(Math.max(0, runEarned) / b.records.divisor));
+  const caps = b.records.capByHull;
+  if (!caps || hull === null) return raw;
+  return Math.min(raw, caps[Math.min(Math.max(hull, 0), caps.length - 1)]);
+}
+
+// 이번 잠수를 전진 기지에서 시작했으면 탐사 기록이 준다 (정식판)
+function runRecordsMult(state, b) {
+  return b.outpost && state.outpost?.run === 'outpost' ? b.outpost.recordsMult : 1;
 }
 
 export function returnOffer(state, b = SEA) {
-  const gain = recordsFor(state.runEarned, b);
+  const gain = Math.floor(recordsFor(state.runEarned, b, state.hull) * runRecordsMult(state, b));
   const openDepth = b.hull[b.records.openHull].depth;
   if (state.demoEnded) return { ok: false, reason: 'demo-ended', gain, openDepth };
   if (state.hull < b.records.openHull) return { ok: false, reason: 'depth', gain, openDepth };
@@ -410,9 +477,11 @@ export function doReturn(state, b = SEA) {
   state.branches = {};
   state.boostMs = 0;
   state.creature = null;
+  state.creaturesSeen = 0;
   if (b.discovery) state.nextCreatureMs = state.timeMs + b.discovery.firstMs;
   for (const id of state.blueprints) applyStart(state, id, b);
-  return { ok: true, gain: offer.gain, records: state.records };
+  const from = startDive(state, b);
+  return { ok: true, gain: offer.gain, records: state.records, from };
 }
 
 export function blueprintOffer(state, id, b = SEA) {
@@ -431,4 +500,182 @@ export function buyBlueprint(state, id, b = SEA) {
   state.blueprints.push(id);
   applyStart(state, id, b);
   return { ok: true, id };
+}
+
+// ── 신호 추적 (정식판, docs/full-edition.md 3-3) ─────────────────
+// 고리가 시작한 때는 signal.nextMs 하나로 적는다. 고리가 다 퍼지면(놓치면) 다음 고리를 잡는다.
+
+export function signalOpen(state, b = SEA) {
+  return Boolean(b.signal && state.signal) && state.hull >= b.signal.unlockHull;
+}
+
+function pulseLen(state, b) {
+  return b.signal.pulseMs * (state.signal.slow ? b.signal.slowMult : 1);
+}
+
+function scheduleSignal(state, b, first = false) {
+  const g = b.signal;
+  if (state.signal.fragments >= g.need) {
+    state.signal.nextMs = null;
+    return;
+  }
+  state.signal.nextMs = state.timeMs + (first ? g.firstMs : g.gapMinMs + nextRandom(state) * (g.gapMaxMs - g.gapMinMs));
+}
+
+// 고리가 지금 얼마나 퍼졌는지 0~1. 고리가 없으면 null
+export function signalPhase(state, b = SEA) {
+  if (!signalOpen(state, b) || state.signal.nextMs === null) return null;
+  const p = (state.timeMs - state.signal.nextMs) / pulseLen(state, b);
+  return p >= 0 && p <= 1 ? p : null;
+}
+
+export function signalInWindow(state, b = SEA) {
+  const p = signalPhase(state, b);
+  return p !== null && Math.abs(p - b.signal.target) <= b.signal.window + 1e-9;
+}
+
+// 맞출 수 있는 시간(밀리초). 천천히 맞추기면 slowMult배
+export function signalWindowMs(state, b = SEA) {
+  return b.signal ? 2 * b.signal.window * pulseLen(state, b) : 0;
+}
+
+export function setSignalSlow(state, slow) {
+  if (state.signal) state.signal.slow = Boolean(slow);
+}
+
+function gainFragment(state, b) {
+  state.signal.fragments = Math.min(b.signal.need, state.signal.fragments + 1);
+}
+
+function tickSignal(state, events, b) {
+  if (!signalOpen(state, b)) return;
+  const g = state.signal;
+  if (g.nextMs === null) {
+    if (g.fragments < b.signal.need) scheduleSignal(state, b, true);
+    return;
+  }
+  if (state.timeMs <= g.nextMs + pulseLen(state, b)) return;
+  // 고리를 놓쳤다: 자동 삼각측량이 찬다
+  g.auto = Math.min(1, g.auto + b.signal.autoStep);
+  if (g.auto >= 1 - 1e-9) {
+    g.auto = 0;
+    gainFragment(state, b);
+    events.push({ type: 'signal', auto: true, fragments: g.fragments });
+  } else {
+    events.push({ type: 'signal-miss', auto: g.auto });
+  }
+  scheduleSignal(state, b);
+}
+
+// 고리를 누른다. 표적 안이면 조각 하나
+export function hitSignal(state, b = SEA) {
+  const phase = signalPhase(state, b);
+  if (phase === null) return { ok: false, reason: 'none' };
+  if (!signalInWindow(state, b)) return { ok: false, reason: phase < b.signal.target ? 'early' : 'late' };
+  gainFragment(state, b);
+  scheduleSignal(state, b);
+  return { ok: true, fragments: state.signal.fragments, need: b.signal.need };
+}
+
+export function signalView(state, b = SEA) {
+  if (!signalOpen(state, b)) return null;
+  const g = state.signal;
+  return { fragments: g.fragments, need: b.signal.need, auto: g.auto, phase: signalPhase(state, b), inWindow: signalInWindow(state, b),
+    target: b.signal.target, window: b.signal.window, slow: Boolean(g.slow), done: g.fragments >= b.signal.need };
+}
+
+// ── 전진 기지 (정식판, docs/full-edition.md 3-2) ─────────────────
+
+export function outpostOpen(state, b = SEA) {
+  return Boolean(b.outpost && state.outpost?.open);
+}
+
+// 다음 귀환 뒤 어디서 시작할지 고른다: 'surface' 또는 'outpost'
+export function setStartAt(state, where, b = SEA) {
+  if (!['surface', 'outpost'].includes(where)) return { ok: false, reason: 'unknown' };
+  if (where === 'outpost' && !outpostOpen(state, b)) return { ok: false, reason: 'locked' };
+  state.outpost.startAt = where;
+  return { ok: true, startAt: where };
+}
+
+// 귀환 직후: 전진 기지를 골랐으면 1,000m 기지에서 다시 시작한다
+function startDive(state, b) {
+  if (!state.outpost) return 'surface';
+  const fromOutpost = outpostOpen(state, b) && state.outpost.startAt === 'outpost';
+  state.outpost.run = fromOutpost ? 'outpost' : 'surface';
+  if (!fromOutpost) return 'surface';
+  state.hull = Math.max(state.hull, b.outpost.startHull);
+  for (const [id, n] of Object.entries(b.outpost.startOwned)) state.owned[id] = Math.max(state.owned[id] ?? 0, n);
+  return 'outpost';
+}
+
+// 돌아가면 받을 기록을 두 시작 자리로 나란히 보여 준다 (지금 잠수 기준)
+export function outpostView(state, b = SEA) {
+  if (!outpostOpen(state, b)) return null;
+  return { startAt: state.outpost.startAt, run: state.outpost.run ?? 'surface', recordsMult: b.outpost.recordsMult, startDepth: b.hull[b.outpost.startHull].depth };
+}
+
+// ── 승무원 배치 (정식판, docs/full-edition.md 3-1) ─────────────────
+// 숫자는 정식판 표(b.crew)에만 있다. 데모 표에는 없어서 데모에서는 아무 효과도 없다.
+
+export function crewOpen(state, b = SEA) {
+  return Boolean(b.crew) && state.hull >= b.crew.unlockHull;
+}
+
+// 지금 자리에 앉아 일하고 있는(이동이 끝난) 승무원의 효과
+function crewEffects(state, b) {
+  if (!crewOpen(state, b) || !state.crew) return [];
+  const list = [];
+  for (const [id, c] of Object.entries(state.crew)) {
+    if (!c?.post || c.readyMs > state.timeMs) continue;
+    const p = b.crew.posts[c.post];
+    if (!p) continue;
+    const k = b.crew.specialty[id] === c.post ? b.crew.specialtyMult : 1;
+    const f = (v) => 1 + (v - 1) * k;
+    if (p.costMult) list.push({ costMult: f(p.costMult) });
+    if (p.gapMult) list.push({ discoveryMult: 1 / f(p.gapMult), boostTimeMult: f(p.boostTimeMult ?? 1) });
+    if (p.mult && c.target) list.push({ producer: c.target, mult: f(p.mult) });
+    if (p.tapMult) list.push({ tapMult: f(p.tapMult) });
+  }
+  return list;
+}
+
+// 연구·선체 강화 비용에 곱하는 배수
+export function costMult(state, b = SEA) {
+  return effects(state, b).reduce((m, e) => m * (e.costMult ?? 1), 1);
+}
+
+// 승무원 한 명의 자리를 바꾼다. 다른 사람이 앉은 자리면 둘이 자리를 맞바꾼다.
+// post: 자리 이름 또는 null(쉬기). target: 정비고에서 손볼 장비
+export function assignCrew(state, id, post, target = null, b = SEA) {
+  if (!crewOpen(state, b)) return { ok: false, reason: 'locked', unlockHull: b.crew?.unlockHull ?? null };
+  if (state.demoEnded) return { ok: false, reason: 'demo-ended' };
+  const me = state.crew?.[id];
+  if (!me || (post !== null && !b.crew.posts[post])) return { ok: false, reason: 'unknown' };
+  const needsTarget = Boolean(post && b.crew.posts[post].mult);
+  if (needsTarget && !b.producers[target]) return { ok: false, reason: 'target' };
+  const want = needsTarget ? target : null;
+  if (me.post === post && (me.target ?? null) === want) return { ok: true, id, post, readyMs: me.readyMs, swapped: null };
+  const readyMs = state.timeMs + b.crew.moveMs;
+  const otherId = post ? Object.keys(state.crew).find((o) => o !== id && state.crew[o].post === post) : undefined;
+  if (otherId) {
+    const other = state.crew[otherId];
+    other.post = me.post;
+    other.target = me.post && b.crew.posts[me.post]?.mult ? (me.target ?? null) : null;
+    other.readyMs = other.post ? readyMs : 0;
+  }
+  me.post = post;
+  me.target = want;
+  me.readyMs = post ? readyMs : 0;
+  return { ok: true, id, post, readyMs: me.readyMs, swapped: otherId ?? null };
+}
+
+// 화면용: 승무원마다 앉은 자리, 남은 이동 시간(초), 특기 자리인지
+export function crewView(state, b = SEA) {
+  if (!b.crew || !state.crew) return [];
+  return Object.entries(state.crew).map(([id, c]) => ({
+    id, post: c.post, target: c.target ?? null,
+    movingSec: Math.max(0, (c.readyMs - state.timeMs) / 1000),
+    specialty: b.crew.specialty[id], onSpecialty: b.crew.specialty[id] === c.post,
+  }));
 }

@@ -26,7 +26,10 @@ export function formatNumber(n, units = EN_UNITS) {
 // 남은 시간 표기 (초를 받아 짧게). u: { s, m, h } 단위 글자
 export function formatDuration(sec, u = { s: 's', m: 'm', h: 'h' }) {
   if (!Number.isFinite(sec) || sec < 0) return '∞';
-  if (sec < 60) return `${Math.max(1, Math.ceil(sec))}${u.s}`;
-  if (sec < 3600) return `${Math.ceil(sec / 60)}${u.m}`;
+  // 올림한 값이 단위 경계를 넘으면 다음 단위로 올린다 (59.5초→1m, 3599초→1h)
+  const seconds = Math.max(1, Math.ceil(sec));
+  if (seconds < 60) return `${seconds}${u.s}`;
+  const minutes = Math.ceil(sec / 60);
+  if (minutes < 60) return `${minutes}${u.m}`;
   return `${(Math.ceil(sec / 360) / 10).toString()}${u.h}`;
 }

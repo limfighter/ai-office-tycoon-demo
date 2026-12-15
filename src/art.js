@@ -71,13 +71,21 @@ export const CREATURE_LOOK = Object.freeze({
 });
 
 // 생물 그림에 그 생물의 색을 입힐 style 문자열
+// 정식판 생물 그림은 src/full/에 두고 시작할 때 여기에 더한다(src/editionload.js)
+const EXTRA_ART = new Map();
+const EXTRA_LOOK = new Map();
+export function addCreatureArt(id, svg, look) {
+  if (svg) EXTRA_ART.set(id, svg.startsWith('<svg') ? svg : sea(svg));
+  if (look) EXTRA_LOOK.set(id, Object.freeze({ ...look }));
+}
+
 export function creatureStyle(id) {
-  const l = CREATURE_LOOK[id];
+  const l = CREATURE_LOOK[id] ?? EXTRA_LOOK.get(id);
   return l ? `--cr-body:${l.body};--cr-glow:${l.glow};--cr-size:${l.size};--cr-y:${l.y}%` : '';
 }
 
 export function creatureSvg(id) {
-  return CREATURE_ART[id] ?? '';
+  return CREATURE_ART[id] ?? EXTRA_ART.get(id) ?? '';
 }
 
 // 바다 장면 아래쪽 지형. 구역마다 다른 실루엣을 한 그림 안에 두고 CSS로 하나만 보인다.

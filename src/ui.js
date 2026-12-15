@@ -1,9 +1,9 @@
 // 브라우저 화면. 규칙은 sea.js에 있고 여기서는 보여 주고 누른 것만 전한다.
 import { SEA } from './balance.js';
 import {
-  BLUEPRINT_IDS, BRANCH_ZONES, CREATURE_IDS, PRODUCER_IDS, RESEARCH_IDS, applyOffline, autoTapsPerSec, autopilotShare, branchOffer, buyHull, buyProducer,
+  BLUEPRINT_IDS, BRANCH_ZONES, CREATURE_IDS, PRODUCER_IDS, RESEARCH_IDS, applyOffline, autoTapsPerSec, autopilotShare, boostMult, branchOffer, buyHull, buyProducer,
   blueprintOffer, buyBlueprint, buyResearch, catchCreature, doReturn, returnOffer, chooseBranch, completeZones, createSea, depthOf, hullOffer, incomePerSec, isProducerUnlocked, nextMilestone, producerOffer, producerRate,
-  researchOffer, secondsUntil, tap, tapValue, tickSea, zoneOf,
+  researchOffer, secondsUntil, tap, tapValue, tickSea, zoneOf, assignCrew, crewOpen, crewView, CREW_POSTS, outpostView, setStartAt, hitSignal, setSignalSlow, signalView, endingView, dismissEnding,
 } from './sea.js';
 import { clearStorage, exportSave, importSave, loadFromStorage, replaceState, saveToStorage } from './save.js';
 import { DEFAULT_LANG, LANG_KEY, STRINGS, fill } from './strings.js';
@@ -13,6 +13,7 @@ import { spriteSvg } from './sprites.js';
 import { frameStep } from './clock.js';
 import { seaColors, zoneProgress } from './seacolor.js';
 import { VIEW_OPTIONS, applyView, readView, saveView } from './view.js';
+import { createSound } from './sound.js';
 
 const defaultStorage = () => {
   try {
@@ -23,22 +24,28 @@ const defaultStorage = () => {
 };
 
 // 누가 말하는지: 탐사는 성큼, 연구는 궁리, 장비는 뚝딱
-const SPEAKER = { ret: 'stride', blueprint: 'tinker', creature: 'stride', creatureAgain: 'stride', codexZone: 'ponder', hull: 'stride', zone: 'stride', research: 'ponder', branch: 'ponder', unlock: 'tinker', milestone: 'tinker', offline: 'tinker', start: 'tinker' };
+const SPEAKER = { signalOpen: 'stride', signalAuto: 'ponder', signal1: 'stride', signal2: 'ponder', signal3: 'tinker', signal4: 'ponder', signal5: 'stride', outpostOpen: 'tinker', outpostStart: 'stride', crew: 'ponder', crewRest: 'ponder', ret: 'stride', blueprint: 'tinker', creature: 'stride', creatureAgain: 'stride', codexZone: 'ponder', hull: 'stride', zone: 'stride', research: 'ponder', branch: 'ponder', unlock: 'tinker', milestone: 'tinker', offline: 'tinker', start: 'tinker' };
 const LOG_LINES = 4;
 const TALK_QUEUE = 3;
 // 창 밑 자막 띠에 띄우는 큰 사건. 나머지 대사는 화면 낭독기용 목록에만 남는다.
-const SHOWN = new Set(['start', 'offline', 'hull', 'creature', 'codexZone', 'ret']);
+// 처음 3분에는 새 장비·연구·갈래도 알려 줘서 화면이 조용해지지 않게 한다
+const SHOWN = new Set(['signalOpen', 'signal1', 'signal2', 'signal3', 'signal4', 'signal5', 'outpostOpen', 'outpostStart', 'start', 'offline', 'hull', 'creature', 'codexZone', 'ret', 'unlock', 'research', 'branch']);
+// 1,000m로 내려가려면 있어야 하는 설계도(내압 선체). 귀환 뒤 길 안내는 이걸 사기 전까지만 보인다
+const NEEDED_BLUEPRINT = 'pressureHull';
 
 const MAX_DEPTH = SEA.hull[SEA.hull.length - 1].depth;
 
 export function mount(root, {
   seed = Date.now(), demo = false, lang = DEFAULT_LANG, now = () => performance.now(), wallClock = () => Date.now(),
-  storage = defaultStorage(), autosaveMs = 5000, track = () => {},
+  storage = defaultStorage(), autosaveMs = 5000, track = () => {}, sound = null,
 } = {}) {
   const t = STRINGS[lang] ?? STRINGS[DEFAULT_LANG];
   const num = (n) => formatNumber(n, t.numberUnits);
   const dur = (sec) => formatDuration(sec, t.timeUnits);
   const view = readView(storage);
+  // 효과음: 손으로 한 일에만 낸다(자동 운항은 조용히). 끄기는 보기 설정에 남는다
+  const sfx = sound ?? createSound({ muted: view.muted, minGapMs: 80 });
+  sfx.setMuted(view.muted);
   if (globalThis.document) {
     document.documentElement.lang = lang;
     document.title = t.title;
@@ -75,6 +82,9 @@ export function mount(root, {
         ${CLAW}<span>${t.tap}</span><strong data-tap-value></strong>
       </button>
       <p class="auto-note" data-auto-note></p>
+      <button type="button" class="signal" data-signal hidden style="--t:${SEA.signal?.target ?? 0.7}" aria-label="${t.signalUi?.label ?? ''}"><span class="sig-target"></span><span class="sig-ring" data-sig-ring></span></button>
+      <p class="signal-note" data-signal-note hidden></p>
+      <p class="sr-only" data-signal-live aria-live="assertive"></p>
       <div class="found" data-found aria-hidden="true"></div>
       <ul class="sr-only" data-log aria-live="polite" aria-label="${t.log.title}"></ul>
       <div class="fx" data-fx aria-hidden="true"></div>
@@ -99,6 +109,7 @@ export function mount(root, {
         <h2>${t.lab.title}</h2>
         <p class="hint">${t.lab.hint}</p>
         <div data-branch></div>
+        <div class="crew-box" data-crew hidden></div>
         <div class="lab-list" data-lab></div>
         <div class="bp" data-bp></div>
         <details class="save" data-save>
@@ -114,6 +125,8 @@ export function mount(root, {
         <details class="settings" data-settings>
           <summary>${t.view.title}</summary>
           ${VIEW_OPTIONS.map((k) => `<label><input type="checkbox" data-view="${k}" ${view[k] ? 'checked' : ''}>${t.view[k]}</label>`).join('')}
+          <label><input type="checkbox" data-mute ${view.muted ? 'checked' : ''}>${t.view.mute}</label>
+          ${SEA.signal ? `<label><input type="checkbox" data-slow-signal ${view.slowSignal ? 'checked' : ''}>${t.view.slowSignal}</label>` : ''}
         </details>
       </section>
     </div>
@@ -128,7 +141,7 @@ export function mount(root, {
   const el = {
     credits: $('[data-credits]'), rate: $('[data-rate]'), depth: $('[data-depth]'), zone: $('[data-zone]'),
     sea: $('[data-sea]'), tapValue: $('[data-tap-value]'), autoNote: $('[data-auto-note]'), fx: $('[data-fx]'),
-    goal: $('[data-goal]'), log: $('[data-log]'), gear: $('[data-gear]'), branch: $('[data-branch]'), lab: $('[data-lab]'),
+    goal: $('[data-goal]'), log: $('[data-log]'), gear: $('[data-gear]'), branch: $('[data-branch]'), lab: $('[data-lab]'), crew: $('[data-crew]'), signal: $('[data-signal]'), sigRing: $('[data-sig-ring]'), sigNote: $('[data-signal-note]'), sigLive: $('[data-signal-live]'),
     gearBox: $('[data-gear-box]'), labBox: $('[data-lab-box]'), dockMoney: $('[data-dock-money]'),
     dockGear: $('[data-dock-gear]'), dockLab: $('[data-dock-lab]'), overlay: $('[data-overlay]'),
     code: $('[data-code]'), saveMsg: $('[data-save-msg]'), boost: $('[data-boost]'), fleet: $('[data-fleet]'), base: $('[data-base]'),
@@ -173,6 +186,21 @@ export function mount(root, {
 
   // ── 위쪽 숫자 ──
   let seaDepth = -1;
+  // 손으로 누르는 몫은 화면의 초당 수입에 안 들어간다. 최근 몇 초 실제로 누른 속도로 다음 목표까지 남은 시간을 잰다
+  const TAP_WINDOW_MS = 5000;
+  const tapTimes = [];
+  function noteTap() {
+    const t = now();
+    tapTimes.push(t);
+    while (tapTimes.length > 0 && t - tapTimes[0] > TAP_WINDOW_MS) tapTimes.shift();
+  }
+  function manualPerSec() {
+    const t = now();
+    const recent = tapTimes.filter((x) => t - x <= TAP_WINDOW_MS);
+    if (recent.length === 0) return 0;
+    const span = Math.max(1000, Math.min(TAP_WINDOW_MS, t - recent[0]));
+    return (recent.length / (span / 1000)) * tapValue(state) * boostMult(state);
+  }
   function renderHud() {
     const rate = incomePerSec(state);
     el.credits.textContent = num(state.credits);
@@ -297,27 +325,33 @@ export function mount(root, {
     // 귀환은 다음 수심이 설계도로 막혔을 때만 크게 권하고, 그 밖엔 작은 보조 버튼, 끝 수심에선 숨긴다
     const retOpen = r.reason !== 'depth' && r.reason !== 'demo-ended' && o.reason !== 'max';
     const retBig = retOpen && o.reason === 'blueprint';
-    const key = JSON.stringify([o.reason === 'money' ? null : o.reason, o.depth, o.cost, retOpen, retBig, lang]);
+    // 설계도가 어디 있는지: 첫 귀환 뒤 목표 칸에서 한 줄로 알려 주고 연구 칸의 설계도로 이어 준다.
+    // 설계도로 막혔을 때는 귀환 카드가 그 자리를 쓰므로 겹치지 않게 비운다. 승무원 자막 띠에도 올리지 않는다
+    const guide = !retBig && state.returns > 0 && !state.blueprints.includes(NEEDED_BLUEPRINT);
+    const key = JSON.stringify([o.reason === 'money' ? null : o.reason, o.depth, o.cost, o.have, retOpen, retBig, guide, lang]);
     if (key !== goalKey) {
       goalKey = key;
       const ret = !retOpen ? '' : retBig ? `
       <div class="ret"><p class="ret-gain" data-ret-gain></p><p class="ret-hint">${t.ret.hint}</p>
         <button type="button" class="up ret-btn" data-return>${t.ret.button}</button></div>` : `
       <div class="ret ret-sub"><button type="button" class="ret-link" data-return>${t.ret.button}</button><small class="ret-gain" data-ret-gain></small></div>`;
-      el.goal.innerHTML = o.reason === 'max' ? `<p class="goal-note">${t.goal.max}</p>${ret}` : `
+      const bpGuide = !guide ? '' : `
+      <button type="button" class="bp-guide" data-bp-go><span class="bp-guide-main"><b>${t.bp.go}</b><small>${t.bp.guide}</small></span></button>`;
+      el.goal.innerHTML = o.reason === 'max' ? `<p class="goal-note">${t.goal.max}</p>${ret}${bpGuide}` : `
       <div class="goal-head"><span class="label">${t.goal.title}</span><strong>${o.depth.toLocaleString(t.locale)}${t.meters}</strong><span class="zone">${t.zones[zoneAt(o.depth)]}</span></div>
       <div class="bar"><div class="fill" data-goal-fill></div></div>
       <div class="goal-foot"><small data-goal-note></small>
-        <button type="button" class="up" data-hull ${o.ok ? '' : 'disabled'}>${t.goal.buy}<strong>${num(o.cost)}</strong></button></div>${ret}`;
+        <button type="button" class="up" data-hull ${o.ok ? '' : 'disabled'}>${t.goal.buy}<strong>${num(o.cost)}</strong></button></div>${ret}${bpGuide}`;
     }
     if (retOpen) {
       el.goal.querySelector('[data-ret-gain]').textContent = fill(t.ret.gain, { n: r.gain, p: Math.round(r.gain * SEA.records.bonusPerRecord * 100) });
       el.goal.querySelector('[data-return]').disabled = !r.ok;
     }
     if (o.reason === 'max') return;
-    const wait = secondsUntil(state, o.cost);
+    const wait = secondsUntil(state, o.cost, SEA, manualPerSec());
     el.goal.querySelector('[data-goal-fill]').style.width = `${Math.min(100, (state.credits / o.cost) * 100).toFixed(1)}%`;
-    el.goal.querySelector('[data-goal-note]').textContent = o.reason === 'blueprint' ? t.goal.blueprint
+    el.goal.querySelector('[data-goal-note]').textContent = o.reason === 'signal' ? fill(t.signalUi.need, { n: o.have, need: o.need })
+      : o.reason === 'blueprint' ? t.goal.blueprint
       : wait === 0 ? t.goal.ready : Number.isFinite(wait) ? fill(t.goal.eta, { t: dur(wait) }) : t.goal.noIncome;
     el.goal.querySelector('[data-hull]').disabled = !o.ok;
   }
@@ -407,6 +441,95 @@ export function mount(root, {
     el.lab.innerHTML = cards.join('');
   }
 
+  // ── 신호 추적 (정식판 6,000m부터): 고리가 표적 원에 닿을 때 누른다 ──
+  let sigLive = '';
+  function renderSignal() {
+    const v = signalView(state);
+    if (!v) {
+      el.signal.hidden = true;
+      el.sigNote.hidden = true;
+      return;
+    }
+    el.sigNote.hidden = false;
+    const note = v.done ? t.signalUi.done : fill(t.signalUi.note, { n: v.fragments, need: v.need, p: Math.round(v.auto * 100) });
+    if (el.sigNote.textContent !== note) el.sigNote.textContent = note;
+    const on = v.phase !== null;
+    el.signal.hidden = !on;
+    if (on) {
+      el.sigRing.style.transform = `scale(${v.phase.toFixed(3)})`;
+      el.signal.classList.toggle('hot', v.inWindow);
+    }
+    const live = !on ? '' : v.inWindow ? t.signalUi.now : t.signalUi.coming;
+    if (live !== sigLive) {
+      sigLive = live;
+      el.sigLive.textContent = live;
+    }
+  }
+  function sayFragment(n, auto) {
+    if (auto) say('signalAuto');
+    say(`signal${Math.min(n, 5)}`);
+  }
+  function pressSignal() {
+    const r = hitSignal(state);
+    if (r.ok) {
+      sfx.play('found');
+      flash(el.sea, 'caught');
+      sayFragment(r.fragments, false);
+      persist();
+      renderSignal();
+      goalKey = '';
+      renderGoal();
+    } else if (r.reason !== 'none') {
+      el.sigLive.textContent = t.signalUi[r.reason];
+      sigLive = el.sigLive.textContent;
+    }
+    return r;
+  }
+
+  // ── 승무원 배치 (정식판 1,000m부터) ──
+  let crewKey = '';
+  function renderCrew(force = false) {
+    const open = crewOpen(state);
+    const list = open ? crewView(state) : [];
+    const key = JSON.stringify([open, list.map((c) => [c.post, c.target, c.movingSec > 0]), state.owned]);
+    if (!force && key === crewKey) return;
+    crewKey = key;
+    el.crew.hidden = !open;
+    if (!open) {
+      el.crew.innerHTML = '';
+      return;
+    }
+    const u = t.crewUi;
+    const owned = PRODUCER_IDS.filter((id) => isProducerUnlocked(state, id));
+    el.crew.innerHTML = `<h3>${u.title}</h3><small>${u.hint}</small>
+      <ul class="crew-list">${list.map((c) => {
+        const name = t.crew[c.id].name;
+        const note = c.movingSec > 0 ? u.moving : c.post ? (c.onSpecialty ? u.specialtyOn : t.crewPosts[c.post].desc) : u.idle;
+        return `<li class="crew-row crew-${c.id}" data-crew-row="${c.id}">
+          <span class="face" aria-hidden="true">${spriteSvg(c.id)}</span>
+          <label><b>${name}</b> <small>${fill(u.likes, { post: t.crewPosts[c.specialty].name })}</small>
+            <select data-crew-post="${c.id}" aria-label="${fill(u.postFor, { name })}">
+              <option value="" ${c.post ? '' : 'selected'}>${u.none}</option>
+              ${CREW_POSTS.map((p) => `<option value="${p}" ${c.post === p ? 'selected' : ''}>${t.crewPosts[p].name}${p === c.specialty ? ' ★' : ''}</option>`).join('')}
+            </select></label>
+          ${c.post === 'shop' ? `<label class="crew-target"><small>${u.target}</small>
+            <select data-crew-target="${c.id}" aria-label="${fill(u.targetFor, { name })}">
+              ${owned.map((id) => `<option value="${id}" ${c.target === id ? 'selected' : ''}>${t.producers[id]}</option>`).join('')}
+            </select></label>` : ''}
+          <small class="crew-note" ${c.movingSec > 0 ? 'data-moving' : ''}>${note}</small>
+        </li>`;
+      }).join('')}</ul>`;
+  }
+  function moveCrew(id, post, target) {
+    const r = assignCrew(state, id, post || null, target ?? null);
+    if (r.ok) {
+      sfx.play('buy');
+      say(post ? 'crew' : 'crewRest', { name: t.crew[id].name, post: post ? t.crewPosts[post].name : '' });
+    }
+    renderCrew(true);
+    return r;
+  }
+
   // 돈이나 가진 것이 바뀌어 버튼이 달라질 때만 목록을 다시 그린다
   let listKey = '';
   function renderLists(force = false) {
@@ -419,6 +542,7 @@ export function mount(root, {
     renderGear();
     renderLab();
     renderBlueprints();
+    renderCrew(true);
     const g = PRODUCER_IDS.filter((id) => isProducerUnlocked(state, id) && producerOffer(state, id, 1).ok).length;
     const l = RESEARCH_IDS.filter((id) => researchOffer(state, id).ok).length + BRANCH_ZONES.filter((z) => branchOffer(state, z).ok).length;
     el.dockGear.textContent = g ? fill(t.dockReady, { n: g }) : '';
@@ -435,6 +559,7 @@ export function mount(root, {
     renderFleet();
     renderCodex();
     renderCreature();
+    renderSignal();
   }
 
   // ── 누르기 ──
@@ -442,9 +567,15 @@ export function mount(root, {
     const target = e.target.closest('button');
     if (!target) return;
     const d = target.dataset;
+    if ('signal' in d) {
+      pressSignal();
+      return;
+    }
     if ('tap' in d) {
       const r = tap(state);
       if (r.ok) {
+        sfx.play('tap');
+        noteTap();
         pop(`+${num(r.value)}`);
         ripple();
       }
@@ -455,6 +586,7 @@ export function mount(root, {
       const r = catchCreature(state);
       if (!r.ok) return;
       const v = { name: t.creatures[r.id].name, t: dur(SEA.discovery.boostMs / 1000), m: SEA.discovery.boostMult };
+      sfx.play(r.isNew ? 'found' : 'tap');
       say(r.isNew ? 'creature' : 'creatureAgain', v);
       if (r.isNew) foundCard(r.id, r.zone);
       if (r.zoneDone) {
@@ -481,9 +613,11 @@ export function mount(root, {
       const r = doReturn(state);
       if (!r.ok) return;
       track('first-return');
+      sfx.play('return');
       creatureNode?.remove();
       creatureNode = null;
       say('ret', { n: r.gain });
+      if (r.from === 'outpost') say('outpostStart', { d: outpostView(state).startDepth.toLocaleString(t.locale) });
       persist();
       refresh();
       flash(el.sea, 'surface', 1600);
@@ -493,6 +627,7 @@ export function mount(root, {
     }
     if (d.blueprint) {
       if (buyBlueprint(state, d.blueprint).ok) {
+        sfx.play('buy');
         say('blueprint', { name: t.blueprints[d.blueprint].name });
         refresh();
       }
@@ -500,6 +635,13 @@ export function mount(root, {
     }
     if (d.jump) {
       (d.jump === 'lab' ? el.labBox : el.gearBox).scrollIntoView({ block: 'start' });
+      return;
+    }
+    if ('bpGo' in d) {
+      // 연구 칸 맨 아래 기지 설계도로 내려가 첫 설계도 카드에 초점을 준다
+      el.bp.scrollIntoView({ block: 'start' });
+      el.bp.querySelector('[data-blueprint]')?.focus({ preventScroll: true });
+      flash(el.bp, 'spot', 1600);
       return;
     }
     if (d.amount) {
@@ -512,6 +654,7 @@ export function mount(root, {
       const r = buyProducer(state, d.buy, amount);
       if (!r.ok) return;
       track('first-gear');
+      sfx.play('buy');
       launch(d.buy);
       if (r.milestone) say('milestone', { name: t.producers[d.buy], n: state.owned[d.buy] });
       refresh();
@@ -521,14 +664,23 @@ export function mount(root, {
     if ('hull' in d) {
       const r = buyHull(state);
       if (!r.ok) return;
+      sfx.play(r.demoEnd || r.ending ? 'end' : r.newZone ? 'zone' : 'buy');
       say('hull', { d: r.depth });
       for (const id of r.unlocked) say('unlock', { name: t.producers[id] });
       if (r.newZone) say('zone', { zone: t.zones[r.newZone] });
+      if (r.signalOpened) say('signalOpen');
+      if (r.outpostOpened) say('outpostOpen', { d: outpostView(state).startDepth.toLocaleString(t.locale) });
       if (r.demoEnd) {
         track('demo-end');
         persist();
         refresh();
         showEnd();
+        return;
+      }
+      if (r.ending) {
+        persist();
+        refresh();
+        showEnding();
         return;
       }
       banner(r.newZone ? `${fill(t.banner, { d: r.depth })} · ${t.zones[r.newZone]}` : fill(t.banner, { d: r.depth }));
@@ -538,6 +690,7 @@ export function mount(root, {
     }
     if (d.research) {
       if (buyResearch(state, d.research).ok) {
+        sfx.play('buy');
         say('research', { name: t.research[d.research].name });
         refresh();
       }
@@ -545,6 +698,7 @@ export function mount(root, {
     }
     if (d.branch) {
       if (chooseBranch(state, d.branch, d.pick).ok) {
+        sfx.play('buy');
         say('branch', { name: t.branches[d.pick].name });
         refresh();
       }
@@ -565,6 +719,21 @@ export function mount(root, {
       const box = el.overlay.querySelector('[data-end-code]');
       box.select();
       copyText(box.value).then((ok) => { if (ok) target.textContent = t.end.copied; });
+      return;
+    }
+    if ('endingContinue' in d) {
+      dismissEnding(state);
+      persist();
+      closeOverlay();
+      refresh();
+      return;
+    }
+    if ('endingRestart' in d) {
+      showEndingRestart();
+      return;
+    }
+    if ('endingRestartCancel' in d) {
+      showEnding();
       return;
     }
     if ('restart' in d) {
@@ -588,12 +757,47 @@ export function mount(root, {
       replaceState(state, r.state);
       saveToStorage(storage, state, wallClock());
       el.overlay.hidden = true;
+      document.documentElement.classList.remove('modal-open');
       refresh();
+      if (state.demoEnded) showEnd();
+      else if (state.ending && !state.ending.seen) showEnding();
       saveMessage(t.save.loaded, false);
     }
   });
 
   root.addEventListener('change', (e) => {
+    const start = e.target.closest('input[data-start-at]');
+    if (start) {
+      setStartAt(state, start.value);
+      persist();
+      return;
+    }
+    const post = e.target.closest('select[data-crew-post]');
+    if (post) {
+      const id = post.dataset.crewPost;
+      const first = PRODUCER_IDS.filter((p) => isProducerUnlocked(state, p)).at(-1);
+      moveCrew(id, post.value, post.value === 'shop' ? (state.crew[id].target ?? first) : null);
+      root.querySelector(`select[data-crew-post="${id}"]`)?.focus();
+      return;
+    }
+    const aim = e.target.closest('select[data-crew-target]');
+    if (aim) {
+      moveCrew(aim.dataset.crewTarget, 'shop', aim.value);
+      root.querySelector(`select[data-crew-target="${aim.dataset.crewTarget}"]`)?.focus();
+      return;
+    }
+    if (e.target.closest('input[data-slow-signal]')) {
+      view.slowSignal = e.target.checked;
+      setSignalSlow(state, view.slowSignal);
+      saveView(storage, view);
+      return;
+    }
+    if (e.target.closest('input[data-mute]')) {
+      view.muted = e.target.checked;
+      sfx.setMuted(view.muted);
+      saveView(storage, view);
+      return;
+    }
     const box = e.target.closest('input[data-view]');
     if (!box) return;
     view[box.dataset.view] = box.checked;
@@ -619,10 +823,46 @@ export function mount(root, {
   })}</p>
       <label class="end-code"><span>${t.end.codeLabel}</span><textarea readonly rows="3" data-end-code>${exportSave(state)}</textarea></label>
       <button type="button" data-end-copy>${t.end.copy}</button>
+      <p class="end-news" data-end-news>${t.end.news}</p>
       <button type="button" class="ghost" data-restart>${t.restart}</button></div>`;
     el.overlay.hidden = false;
     document.documentElement.classList.add('modal-open');
     el.overlay.querySelector('[data-end-copy]').focus();
+  }
+
+  // 정식판 엔딩: 관측소 장면과 지나온 길 요약. 계속 보거나, 확인을 거쳐 새로 시작한다
+  function showEnding() {
+    const v = endingView(state);
+    if (!v || !t.ending) return;
+    creatureNode?.remove();
+    creatureNode = null;
+    el.overlay.innerHTML = `<div class="end-card" role="dialog" aria-modal="true" aria-labelledby="ending-title" data-ending>
+      <div class="end-badge" data-ending-badge><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+        <circle cx="32" cy="32" r="29" class="bd-ring"/><circle cx="32" cy="32" r="22" class="bd-core"/>
+        <path d="M32 14v8M32 42v8M14 32h8M42 32h8" class="bd-tick"/><circle cx="32" cy="32" r="4" class="bd-dot"/></svg>
+        <p><small>${t.ending.badge}</small><b>${v.depth.toLocaleString(t.locale)}m · ${t.zones[zoneOf(state)]}</b></p></div>
+      <h2 id="ending-title">${t.ending.title}</h2>
+      <p>${t.ending.body}</p>
+      <p class="end-stats" data-ending-stats>${fill(t.ending.stats, {
+    d: v.depth.toLocaleString(t.locale), c: v.codex, total: v.codexTotal, r: v.returns, t: dur(v.atMs / 1000),
+  })}</p>
+      <button type="button" data-ending-continue>${t.ending.continue}</button>
+      <button type="button" class="ghost" data-ending-restart>${t.ending.restart}</button></div>`;
+    el.overlay.hidden = false;
+    document.documentElement.classList.add('modal-open');
+    el.overlay.querySelector('[data-ending-continue]').focus();
+  }
+  // 새로 시작은 저장을 지우니 한 번 더 묻는다. 취소하면 엔딩 화면으로 돌아간다
+  function showEndingRestart() {
+    if (!t.ending) return;
+    el.overlay.innerHTML = `<div class="end-card" role="dialog" aria-modal="true" aria-labelledby="ending-restart-title" data-ending-restart-box>
+      <h2 id="ending-restart-title">${t.ending.restartTitle}</h2>
+      <p>${t.ending.restartBody}</p>
+      <button type="button" data-restart>${t.ending.restartConfirm}</button>
+      <button type="button" class="ghost" data-ending-restart-cancel>${t.ending.restartCancel}</button></div>`;
+    el.overlay.hidden = false;
+    document.documentElement.classList.add('modal-open');
+    el.overlay.querySelector('[data-ending-restart-cancel]').focus();
   }
 
   // 귀환 확인: 진행이 처음으로 돌아가니 한 번 더 묻는다
@@ -634,11 +874,24 @@ export function mount(root, {
       <h2 id="ret-title">${t.ret.confirmTitle}</h2>
       <p>${fill(t.ret.gain, { n: r.gain, p: Math.round(r.gain * SEA.records.bonusPerRecord * 100) })}</p>
       <p class="ret-hint">${t.ret.hint}</p>
+      ${startChoice()}
       <button type="button" data-return-confirm>${t.ret.confirm}</button>
       <button type="button" class="ghost" data-return-cancel>${t.ret.cancel}</button></div>`;
     el.overlay.hidden = false;
     document.documentElement.classList.add('modal-open');
     el.overlay.querySelector('[data-return-confirm]').focus();
+  }
+  // 정식판 전진 기지: 어디서 다시 시작할지 고른다 (고른 자리는 다음 귀환에도 남는다)
+  function startChoice() {
+    const o = outpostView(state);
+    if (!o) return '';
+    const u = t.outpost;
+    const pick = (where, label, note) => `<label class="start-pick"><input type="radio" name="start-at" value="${where}" data-start-at ${o.startAt === where ? 'checked' : ''}>
+      <span><b>${label}</b><small>${note}</small></span></label>`;
+    return `<fieldset class="start-at" data-start-box><legend>${u.legend}</legend>
+      ${pick('surface', u.surface, u.surfaceNote)}
+      ${pick('outpost', fill(u.outpost, { d: o.startDepth.toLocaleString(t.locale) }), fill(u.outpostNote, { m: o.recordsMult }))}
+    </fieldset>`;
   }
   function closeOverlay() {
     el.overlay.hidden = true;
@@ -646,8 +899,19 @@ export function mount(root, {
     document.documentElement.classList.remove('modal-open');
     returnFocus?.focus?.();
   }
+  // 신호 고리는 Space로도 누른다 (단추·입력 칸에 있을 때는 그 칸의 Space를 그대로 둔다)
+  const onSpace = (e) => {
+    if (e.code !== 'Space' || !el.overlay.hidden || signalView(state)?.phase == null) return;
+    if (e.target?.closest?.('button, input, select, textarea, summary, a, [contenteditable]')) return;
+    e.preventDefault();
+    pressSignal();
+  };
+  globalThis.document?.addEventListener('keydown', onSpace);
   root.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !el.overlay.hidden && el.overlay.querySelector('[data-return-cancel]')) closeOverlay();
+    if (e.key !== 'Escape' || el.overlay.hidden) return;
+    if (el.overlay.querySelector('[data-return-cancel]')) closeOverlay();
+    else if (el.overlay.querySelector('[data-ending-restart-box]')) showEnding();
+    else if (el.overlay.querySelector('[data-ending]')) { dismissEnding(state); persist(); closeOverlay(); refresh(); }
   });
 
   function saveMessage(text, isError) {
@@ -726,8 +990,15 @@ export function mount(root, {
     const current = now();
     const dt = frameStep(last, current);
     last = current;
+    if (state.signal && Boolean(state.signal.slow) !== view.slowSignal) setSignalSlow(state, view.slowSignal);
+    const frags = state.signal?.fragments ?? 0;
     tickSea(state, dt);
+    if ((state.signal?.fragments ?? 0) > frags) {
+      sayFragment(state.signal.fragments, true);
+      goalKey = '';
+    }
     renderCreature();
+    renderSignal();
     sinceSave += dt;
     if (sinceSave >= autosaveMs) {
       sinceSave = 0;
@@ -736,6 +1007,7 @@ export function mount(root, {
     renderHud();
     renderGoal();
     renderLists();
+    renderCrew();
     requestAnimationFrame(frame);
   }
 
@@ -745,10 +1017,14 @@ export function mount(root, {
   if (away.credits > 0) say('offline', { n: num(away.credits) });
   refresh();
   if (state.demoEnded) showEnd();
+  else if (state.ending && !state.ending.seen) showEnding();
+  // 첫 소리가 늦지 않게 미리 읽는다(꺼 둔 사람은 받지 않는다)
+  if (!view.muted) sfx.preload?.();
   requestAnimationFrame(frame);
   return {
     state,
     refresh,
+    sound: sfx,
     save: persist,
     stop: () => { running = false; },
     setAmount: (a) => { amount = a; renderLists(true); },

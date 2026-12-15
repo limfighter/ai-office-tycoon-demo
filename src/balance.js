@@ -2,7 +2,9 @@
 
 // ── 새 판: 심해 탐사 기지 (docs/design-v2.md) ─────────────────────
 // 장비 비용 = 기본 × growth^보유 수. 생산은 보유 수에 비례하고, 이정표마다 그 장비만 ×2.
-export const SEA = Object.freeze({
+// 지금 쓰는 표. 정식판은 시작할 때 src/full/balance.js를 이어 붙인 표로 바꾼다(src/editionload.js).
+// let으로 내보내서 바꾼 뒤에 읽는 쪽은 새 표를 본다.
+export const DEMO_SEA = Object.freeze({
   costGrowth: 1.15,
   milestones: Object.freeze([25, 50, 100]),
   // 처음 손으로 한 번 누르면 받는 크레딧
@@ -51,9 +53,10 @@ export const SEA = Object.freeze({
     floodlight: Object.freeze({ cost: 300000, unlockHull: 6, effect: Object.freeze({ producer: 'sub', mult: 2 }) }),
   }),
   // 갈래 선택: 구역마다 둘 중 하나. 귀환하면 다시 고른다
+  // 햇빛층 갈래는 첫 선체 강화(50m)에서 바로 열어, 처음 1~2분 안에 한 번은 골라 보게 한다
   branches: Object.freeze({
     sunlit: Object.freeze({
-      unlockHull: 2,
+      unlockHull: 1,
       options: Object.freeze({
         swarm: Object.freeze({ producer: 'drone', mult: 3 }),
         market: Object.freeze({ allMult: 1.5 }),
@@ -82,10 +85,12 @@ export const SEA = Object.freeze({
     offlinePlus: Object.freeze({ cost: 2, effect: Object.freeze({ offlineEfficiency: 0.25 }) }),
   }),
   // 생물 발견: 가끔 빛나는 생물이 지나가고, 누르면 잠깐 생산이 늘고 도감에 남는다.
-  // 첫 생물은 1분쯤, 그 뒤로는 55~95초 간격(음파 탐지기는 간격을 줄인다). 놓쳐도 벌칙은 없다.
+  // 첫 3분에 볼 것이 있어야 해서 첫 생물은 20초에, 처음 몇 마리는 짧은 간격(warmup)으로 보여 준다.
+  // warmup을 지나면 55~95초 간격(음파 탐지기는 간격을 줄인다). 놓쳐도 벌칙은 없다.
   // 한 구역 도감을 다 채우면 전체 생산 +10%가 영구로 붙는다.
   discovery: Object.freeze({
-    firstMs: 60_000, gapMinMs: 55_000, gapMaxMs: 95_000, visibleMs: 14_000,
+    firstMs: 20_000, warmup: Object.freeze({ count: 5, gapMinMs: 26_000, gapMaxMs: 38_000 }),
+    gapMinMs: 55_000, gapMaxMs: 95_000, visibleMs: 14_000,
     boostMs: 30_000, boostMult: 2, codexZoneBonus: 0.1,
   }),
   // 구역별 생물. 데모는 위 세 구역, 정식판에서 아래 구역이 늘어난다
@@ -95,3 +100,8 @@ export const SEA = Object.freeze({
     anglerfish: 'midnight', gulperEel: 'midnight', vampireSquid: 'midnight', dumbo: 'midnight',
   }),
 });
+
+export let SEA = DEMO_SEA;
+export function setSea(table) {
+  SEA = table;
+}

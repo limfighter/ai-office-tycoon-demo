@@ -98,6 +98,8 @@ export const STRINGS = {
       records: '탐사 기록 {n}개 · 생산 +{p}%',
       owned: '설치함',
       cost: '기록 {n}',
+      guide: '기지 설계도는 연구 칸에서 탐사 기록으로 사요.',
+      go: '기지 설계도로 가기',
     },
     blueprints: {
       pressureHull: { name: '내압 선체', desc: '1,000m 심해층으로 내려갈 수 있어요' },
@@ -148,7 +150,7 @@ export const STRINGS = {
     dockGear: '장비',
     dockLab: '연구',
     dockReady: '{n}개 가능',
-    view: { title: '보기 설정', bigText: '큰 글자', highContrast: '고대비', lessMotion: '움직임 줄이기' },
+    view: { title: '보기 설정', bigText: '큰 글자', highContrast: '고대비', lessMotion: '움직임 줄이기', mute: '소리 끄기' },
     save: {
       title: '저장 코드',
       hint: '이 브라우저에는 저절로 저장돼요. 코드를 복사해 두면 다른 기기나 정식판에서 이어서 할 수 있어요.',
@@ -176,6 +178,7 @@ export const STRINGS = {
       codeLabel: '정식판에서 이어 할 저장 코드',
       copy: '코드 복사',
       copied: '복사했어요',
+      news: '정식판 소식은 준비 중이에요',
     },
   },
   en: {
@@ -275,6 +278,8 @@ export const STRINGS = {
       records: '{n} survey records · output +{p}%',
       owned: 'Installed',
       cost: '{n} records',
+      guide: 'Station blueprints are sold in the Research column for survey records.',
+      go: 'Show blueprints',
     },
     blueprints: {
       pressureHull: { name: 'Pressure Hull', desc: 'Lets you dive to the 1,000m Midnight Zone' },
@@ -325,7 +330,7 @@ export const STRINGS = {
     dockGear: 'Gear',
     dockLab: 'Research',
     dockReady: '{n} ready',
-    view: { title: 'Display', bigText: 'Larger text', highContrast: 'High contrast', lessMotion: 'Reduce motion' },
+    view: { title: 'Display', bigText: 'Larger text', highContrast: 'High contrast', lessMotion: 'Reduce motion', mute: 'Mute sound' },
     save: {
       title: 'Save code',
       hint: 'Your game saves in this browser automatically. Copy a code to continue on another device or in the full game.',
@@ -353,6 +358,7 @@ export const STRINGS = {
       codeLabel: 'Save code to continue in the full game',
       copy: 'Copy code',
       copied: 'Copied',
+      news: 'Full game news is coming soon',
     },
   },
 };
