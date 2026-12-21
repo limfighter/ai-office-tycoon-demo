@@ -1,3 +1,5 @@
+import { ART_FILES } from './artfiles.js';
+
 // 장비 아이콘. 바깥 그림 없이 작은 SVG를 여기서 직접 그린다. 색은 CSS의 currentColor와 변수에서 온다.
 const wrap = (body) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${body}</svg>`;
 
@@ -20,8 +22,20 @@ export const ICONS = Object.freeze({
   locked: wrap('<rect x="6" y="11" width="12" height="9" rx="2" class="ic-dark"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3" class="ic-line"/>'),
 });
 
+// 생성 그림(PNG·WebP)이 있으면 그 경로, 없으면 null. 목록은 src/artfiles.js (docs/art-direction.md 6절)
+const HAVE = new Map(ART_FILES.map((f) => [f.replace(/\.(png|webp)$/, ''), f]));
+export function artUrl(kind, id) {
+  const key = `${kind}/${id}`;
+  const file = HAVE.get(key);
+  if (!file) return null;
+  // 한 파일 빌드(scripts/build-full.mjs)는 그림을 data URI로 넣어 둬요
+  return globalThis.__TRENCH_ART__?.[key] ?? `assets/art/${file}`;
+}
+const img = (cls, url) => `<img class="${cls} art-png" src="${url}" alt="" draggable="false" decoding="async">`;
+
 export function iconSvg(id) {
-  return ICONS[id] ?? ICONS.locked;
+  const url = artUrl('gear', id);
+  return url ? img('icon', url) : (ICONS[id] ?? ICONS.locked);
 }
 
 // 생물 그림. 실루엣만 쓰는 단순한 모양이라 도감에서 아직 못 본 것은 같은 그림을 어둡게 보여 준다.
@@ -84,8 +98,14 @@ export function creatureStyle(id) {
   return l ? `--cr-body:${l.body};--cr-glow:${l.glow};--cr-size:${l.size};--cr-y:${l.y}%` : '';
 }
 
-export function creatureSvg(id) {
-  return CREATURE_ART[id] ?? EXTRA_ART.get(id) ?? '';
+// lazy: 도감처럼 한꺼번에 많이 깔리고 대부분 화면 밖인 곳은 보일 때 불러요(첫 화면 불러오기를 가볍게).
+// 브라우저의 loading="lazy"는 화면에서 1~2천 px 떨어진 그림도 미리 받아서, 주소를 data-src에 두고
+// 화면이 직접 보일 때 src로 옮겨요(src/ui.js 도감)
+export function creatureSvg(id, { lazy = false } = {}) {
+  const url = artUrl('creatures', id);
+  if (!url) return CREATURE_ART[id] ?? EXTRA_ART.get(id) ?? '';
+  const tag = img('creature-art', url);
+  return lazy ? tag.replace('<img ', '<img loading="lazy" ').replace(' src="', ' data-src="') : tag;
 }
 
 // 바다 장면 아래쪽 지형. 구역마다 다른 실루엣을 한 그림 안에 두고 CSS로 하나만 보인다.
@@ -116,17 +136,27 @@ export const TERRAIN = `<svg class="terrain" viewBox="0 0 400 120" preserveAspec
   </g>
 </svg>`;
 
+// 관측창을 지나가는 작은 물고기 한 마리 (장식, 누를 수 없음)
+export const FISH = '<span class="fish"><svg viewBox="0 0 16 8" aria-hidden="true" focusable="false"><path d="M0 4q5-4 11-1l5-3v8l-5-3q-6 3-11-1z"/></svg></span>';
+
 // 채집 버튼 안의 집게
 export const CLAW = '<svg class="claw" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2v6M8 9h8M9 9q-4 3-3 8l2 3M15 9q4 3 3 8l-2 3M10 14l2 2 2-2"/></svg>';
 
-// 관측창 오른쪽 아래의 기지: 둥근 창이 많은 모듈 셋을 짧은 통로로 이었다. 가운데 모듈 밑에 해치가 있다.
-const winRow = (x0, y, n, gap) => Array.from({ length: n }, (_, i) => `<circle cx="${x0 + i * gap}" cy="${y}" r="3.2" class="b-win"/>`).join('');
-export const BASE = `<svg class="base-art" viewBox="0 0 160 70" aria-hidden="true" focusable="false">
-  <rect x="34" y="40" width="16" height="8" class="b-tube"/><rect x="110" y="40" width="16" height="8" class="b-tube"/>
-  <rect x="4" y="30" width="34" height="28" rx="14" class="b-mod"/>
-  <rect x="46" y="16" width="68" height="44" rx="22" class="b-mod"/>
-  <rect x="122" y="30" width="34" height="28" rx="14" class="b-mod"/>
-  ${winRow(14, 44, 2, 14)}${winRow(60, 32, 5, 10)}${winRow(65, 46, 4, 10)}${winRow(132, 44, 2, 14)}
-  <rect x="70" y="58" width="20" height="5" rx="2" class="b-hatch"/>
-  <rect x="78" y="62" width="4" height="8" class="b-tube"/>
+// 관측창 한가운데 바닥에 앉은 기지: 둥근 창이 줄지은 모듈 넷을 짧은 통로로 이었다.
+// 가운데 허브 위 유리 돔이 채집 캡슐(채집 버튼)을 받치는 자리이고, 허브 밑 해치에서 장비가 나간다.
+// 계측기·부식·잔선 없이 덩어리 몇 개와 창 불빛만 쓴다 (비주얼 1번)
+const winRow = (x0, y, n, gap, r = 3.2) => Array.from({ length: n }, (_, i) => `<circle cx="${x0 + i * gap}" cy="${y}" r="${r}" class="b-win"/>`).join('');
+const BASE_SVG = `<svg class="base-art" viewBox="0 0 320 110" aria-hidden="true" focusable="false">
+  <g class="b-legs"><rect x="30" y="92" width="4" height="18"/><rect x="66" y="92" width="4" height="18"/><rect x="122" y="96" width="5" height="14"/>
+    <rect x="193" y="96" width="5" height="14"/><rect x="250" y="92" width="4" height="18"/><rect x="286" y="92" width="4" height="18"/></g>
+  <rect x="74" y="68" width="34" height="12" rx="3" class="b-tube"/><rect x="212" y="68" width="34" height="12" rx="3" class="b-tube"/>
+  <rect x="10" y="56" width="80" height="38" rx="19" class="b-mod"/>
+  <rect x="230" y="56" width="80" height="38" rx="19" class="b-mod"/>
+  <rect x="244" y="36" width="20" height="24" rx="6" class="b-mod"/><circle cx="254" cy="32" r="4" class="b-beacon"/>
+  <path d="M118 46a42 30 0 0 1 84 0z" class="b-dome"/><path d="M128 42a32 20 0 0 1 22-16" class="b-shine"/>
+  <rect x="100" y="44" width="120" height="54" rx="27" class="b-mod b-hub"/>
+  <rect x="110" y="52" width="100" height="5" rx="2.5" class="b-band"/>
+  ${winRow(30, 75, 4, 13)}${winRow(250, 75, 4, 13)}${winRow(124, 72, 6, 14.4, 4.2)}
+  <rect x="148" y="94" width="24" height="7" rx="3" class="b-hatch"/>
 </svg>`;
+export const BASE = artUrl('base', 'station') ? img('base-art', artUrl('base', 'station')) : BASE_SVG;

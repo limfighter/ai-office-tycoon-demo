@@ -19,13 +19,17 @@ export function mergeSea(base, extra) {
   return freezeDeep({
     ...structuredClone(base),
     hull: [...base.hull, ...(extra.hull ?? [])].map((h) => ({ ...h })),
+    ...(extra.depthBonusPerHull != null ? { depthBonusPerHull: extra.depthBonusPerHull } : {}),
     producers,
     branches: { ...base.branches, ...(extra.branches ?? {}) },
+    research: { ...base.research, ...(extra.research ?? {}) },
+    blueprints: { ...base.blueprints, ...(extra.blueprints ?? {}) },
     creatures: { ...base.creatures, ...(extra.creatures ?? {}) },
     ...(extra.records ? { records: { ...base.records, ...extra.records } } : {}),
     ...(extra.crew ? { crew: extra.crew } : {}),
     ...(extra.outpost ? { outpost: extra.outpost } : {}),
     ...(extra.signal ? { signal: extra.signal } : {}),
+    ...(extra.daily ? { daily: extra.daily } : {}),
   });
 }
 

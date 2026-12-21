@@ -54,6 +54,8 @@ export function fullFields() {
     signal: { fragments: 0, auto: 0, nextMs: null },
     // 엔딩에 닿은 게임 시각
     ending: null,
+    // 오늘의 관측(#245): 마지막으로 받은 날(기기 날짜 YYYY-MM-DD)과 이어 온 날 수
+    daily: { lastDay: null, streak: 0 },
   };
 }
 
@@ -79,11 +81,29 @@ export function nextMilestone(count, b = SEA) {
   return b.milestones.find((m) => count < m) ?? null;
 }
 
+// 탐사 기록 보너스(생산에 더해지는 비율). 화면 안내도 이 함수 하나로 계산한다.
+// 데모 표에는 체감 상수가 없어 예전처럼 개당 bonusPerRecord씩 그대로 붙는다.
+// 정식판 표(src/full/balance.js)에만 diminishAfter·bonusPerRecordAfter가 있어,
+// 그 개수까지는 개당 bonusPerRecord, 넘긴 몫은 개당 bonusPerRecordAfter로 덜 붙는다.
+export function recordsBonus(count, b = SEA) {
+  const r = b.records;
+  if (!r) return 0;
+  const n = Math.max(0, count);
+  if (r.diminishAfter == null || r.bonusPerRecordAfter == null) return r.bonusPerRecord * n;
+  const full = Math.min(n, r.diminishAfter);
+  return r.bonusPerRecord * full + r.bonusPerRecordAfter * (n - full);
+}
+
+// 기록을 gain개 더 받을 때 늘어나는 보너스 비율 (귀환 안내 문구용)
+export function recordsBonusGain(count, gain, b = SEA) {
+  return recordsBonus(count + gain, b) - recordsBonus(count, b);
+}
+
 // 모든 생산에 곱하는 배수: 수심 보너스 × 전체 연구 × 탐사 기록(새 판 4)
 export function globalMult(state, b = SEA) {
   let m = 1 + b.depthBonusPerHull * state.hull;
   for (const e of effects(state, b)) if (e.allMult) m *= e.allMult;
-  if (b.records) m *= 1 + b.records.bonusPerRecord * state.records;
+  if (b.records) m *= 1 + recordsBonus(state.records, b);
   if (b.discovery) m *= 1 + b.discovery.codexZoneBonus * completeZones(state, b).length;
   return m;
 }
@@ -220,6 +240,15 @@ export function catchCreature(state, b = SEA) {
   return { ok: true, id: c.id, zone, isNew, zoneDone };
 }
 
+// 보상형 광고 보상: 남은 생산 강화 시간을 rewardedAd.boostMs까지 채운다(누적 아님, Math.max).
+// 배수는 발견 보너스와 같은 discovery.boostMult(×2)를 쓰고, 승무원의 boostTimeMult는 곱하지 않는다.
+export function grantRewardBoost(state, b = SEA) {
+  const ms = b.rewardedAd?.boostMs ?? 0;
+  if (!state || ms <= 0 || state.demoEnded) return { ok: false, boostMs: state?.boostMs ?? 0 };
+  state.boostMs = Math.max(state.boostMs ?? 0, ms);
+  return { ok: true, boostMs: state.boostMs };
+}
+
 // 도감을 다 채운 구역 목록
 export function completeZones(state, b = SEA) {
   if (!b.creatures) return [];
@@ -247,10 +276,13 @@ export function maxAffordable(state, id, b = SEA) {
   const p = b.producers[id];
   const g = b.costGrowth;
   const n = state.owned[id] ?? 0;
+  if (!Number.isFinite(state.credits) || state.credits <= 0) return 0;
   const k = Math.floor(Math.log((state.credits * (g - 1)) / (p.cost * g ** n) + 1) / Math.log(g));
   let count = Math.max(0, k);
   // 올림 오차로 하나 넘칠 수 있다
   while (count > 0 && producerCost(state, id, count, b) > state.credits) count--;
+  // 비용의 올림 때문에 로그 계산이 하나 모자랄 수 있다: 딱 맞는 돈이면 그 대수까지 센다
+  while (producerCost(state, id, count + 1, b) <= state.credits) count++;
   return count;
 }
 
@@ -278,7 +310,9 @@ export function buyProducer(state, id, count = 1, b = SEA) {
   state.credits -= offer.cost;
   state.owned[id] += offer.count;
   const milestone = milestoneMult(state.owned[id], b) > beforeMilestone;
-  return { ...offer, milestone };
+  // 대사로 말할 수는 산 뒤 보유 수가 아니라 넘은 이정표다 (×10으로 25를 넘겨 30이 돼도 25)
+  const milestoneAt = milestone ? b.milestones.filter((m) => state.owned[id] >= m).pop() : null;
+  return { ...offer, milestone, milestoneAt };
 }
 
 // ── 선체 강화와 수심 ─────────────────────────────────────
@@ -303,6 +337,24 @@ export function hullOffer(state, b = SEA) {
   if (state.demoEnded) return { ok: false, reason: 'demo-ended', ...detail };
   const ok = state.credits >= detail.cost;
   return { ok, reason: ok ? null : 'money', ...detail };
+}
+
+// 지금 가장 먼저 할 일 하나 (#134). 화면 목표 카드는 이것만 크게 보여 준다.
+// 고르는 기준은 보유 장비·선체 단계·막힌 조건뿐이라, 크레딧이 오르는 동안에는
+// 목표가 바뀌지 않는다(매 프레임 바뀌며 깜빡이지 않게). 구매 수량(×10/Max)과도
+// 상관없다: 장비 목표는 늘 1대 값으로 잰다. 상태를 바꾸지도, 저장에 칸을 더하지도 않는다.
+// 순서: 선체가 설계도·신호로 막혔으면 그 선체가 목표다. 아니면 아직 안 산 첫
+// 장비와 다음 선체 중 값이 싼 쪽이 목표다(처음엔 드론 15 < 선체 150).
+export function nextGoal(state, b = SEA) {
+  const hull = hullOffer(state, b);
+  if (hull.reason === 'max') return { kind: 'max', ok: false, reason: 'max', cost: 0, have: 0 };
+  const first = Object.keys(b.producers).find((id) => (state.owned[id] ?? 0) === 0 && isProducerUnlocked(state, id, b));
+  const gear = first ? producerOffer(state, first, 1, b) : null;
+  const blocked = hull.reason === 'blueprint' || hull.reason === 'signal' || hull.reason === 'demo-ended';
+  if (gear && !blocked && gear.cost <= hull.cost) {
+    return { kind: 'producer', id: first, ok: gear.ok, reason: gear.reason, cost: gear.cost, have: Math.min(state.credits, gear.cost), hull };
+  }
+  return { kind: 'hull', ok: hull.ok, reason: hull.reason, cost: hull.cost, depth: hull.depth, have: Math.min(state.credits, hull.cost), hull };
 }
 
 export function buyHull(state, b = SEA) {
@@ -366,8 +418,14 @@ export function researchOffer(state, id, b = SEA) {
   if (state.hull < r.unlockHull) return { ok: false, reason: 'locked', unlockHull: r.unlockHull };
   const gain = gainOf(state, () => state.research.push(id), b);
   state.research.pop();
+  // 손 채집만 세지는 연구(강화 집게)는 초당 수입 이득이 0으로 보여 본전 줄이 사라진다.
+  // 한 번 누를 때 늘어나는 몫을 같이 돌려줘 화면이 그 값을 보여 줄 수 있게 한다
+  const tapBefore = tapValue(state, b);
+  state.research.push(id);
+  const tapGain = tapValue(state, b) - tapBefore;
+  state.research.pop();
   const cost = Math.ceil(r.cost * costMult(state, b));
-  const detail = { id, cost, gain, payback: gain > 0 ? cost / gain : Infinity };
+  const detail = { id, cost, gain, tapGain, payback: gain > 0 ? cost / gain : Infinity };
   if (state.demoEnded) return { ok: false, reason: 'demo-ended', ...detail };
   const ok = state.credits >= cost;
   return { ok, reason: ok ? null : 'money', ...detail };
@@ -407,6 +465,18 @@ export function chooseBranch(state, zone, pick, b = SEA) {
   return { ok: true, zone, pick };
 }
 
+// 아래 바로 가기 막대의 'N개 가능' 수. 장비는 지금 고른 구매 수량(×1/×10/Max) 기준으로 센다.
+// 연구는 지금 사도 효과가 0인 것(그물 로봇 0대일 때 그물 코팅)은 세지 않는다
+export function readyCounts(state, amount = 1, b = SEA) {
+  const gear = Object.keys(b.producers).filter((id) => isProducerUnlocked(state, id, b) && producerOffer(state, id, amount, b).ok).length;
+  const lab = Object.keys(b.research).filter((id) => {
+    if (!researchOffer(state, id, b).ok) return false;
+    const e = b.research[id].effect;
+    return !(e.producer && (state.owned[e.producer] ?? 0) === 0);
+  }).length + Object.keys(b.branches).filter((z) => branchOffer(state, z, b).ok).length;
+  return { gear, lab };
+}
+
 // ── 자리를 비운 동안 ──────────────────────────────────
 
 // 실제로 흐른 시간(ms)을 받아, 돌려줄 크레딧과 반영한 시간을 계산한다
@@ -427,9 +497,11 @@ export function applyOffline(state, elapsedMs, b = SEA) {
 
 // 다음 목표까지 남은 시간(초). 돈이 이미 있으면 0
 // extraPerSec: 화면의 초당 수입에 안 잡히는 것(손으로 누르는 몫)을 더해 잴 때 쓴다
-export function secondsUntil(state, cost, b = SEA, extraPerSec = 0) {
+export function secondsUntil(state, cost, b = SEA, extraPerSec = 0, ignoreBoost = false) {
   if (state.credits >= cost) return 0;
-  const rate = incomePerSec(state, b) + Math.max(0, extraPerSec);
+  // 생물 보너스(30초)는 빼고 잰다. 넣으면 남은 시간이 보너스가 켜질 때마다 확 줄었다가
+  // 꺼지면 다시 늘어, 목표까지 한참 남은 사람에게 거짓말이 된다
+  const rate = incomePerSec(state, b) / (ignoreBoost ? boostMult(state, b) : 1) + Math.max(0, extraPerSec);
   return rate > 0 ? (cost - state.credits) / rate : Infinity;
 }
 
@@ -461,6 +533,30 @@ function applyStart(state, id, b) {
   const e = b.blueprints[id]?.effect ?? {};
   for (const [pid, n] of Object.entries(e.startOwned ?? {})) state.owned[pid] = Math.max(state.owned[pid], n);
   if (e.startResearch && !state.research.includes(e.startResearch)) state.research.push(e.startResearch);
+}
+
+// ── 오늘의 관측 (#245, 정식판) ──
+// today는 화면이 넘기는 기기 날짜 'YYYY-MM-DD'. 규칙은 날짜 문자열만 보고 시계를 모른다.
+const prevDay = (day) => {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+};
+export function dailyOffer(state, today, b = SEA) {
+  if (!b.daily || !/^\d{4}-\d{2}-\d{2}$/.test(today ?? '')) return { ok: false, reason: 'none' };
+  if (state.demoEnded) return { ok: false, reason: 'demo-ended' };
+  const d = state.daily ?? { lastDay: null, streak: 0 };
+  if (d.lastDay === today) return { ok: false, reason: 'done', streak: d.streak };
+  const streak = d.lastDay === prevDay(today) ? d.streak + 1 : 1;
+  return { ok: true, reason: null, streak, records: state.returns > 0 ? b.daily.records : 0, boostMs: b.daily.boostMs };
+}
+export function claimDaily(state, today, b = SEA) {
+  const o = dailyOffer(state, today, b);
+  if (!o.ok) return o;
+  state.daily = { lastDay: today, streak: o.streak };
+  state.records += o.records;
+  state.boostMs = Math.max(state.boostMs ?? 0, o.boostMs);
+  return o;
 }
 
 // 귀환: 이번 잠수의 진행은 처음으로, 탐사 기록·도감·설계도는 남는다

@@ -16,7 +16,8 @@ export function createSound({ base = 'assets/sfx/', muted = false, makeAudio = d
     if (cache.has(name)) return cache.get(name);
     let audio = null;
     try {
-      audio = makeAudio(`${base}${name}.ogg`) ?? null;
+      // 정식판 한 파일 빌드는 효과음을 data URI로 넣어 __TRENCH_SFX__에 둔다(scripts/build-full.mjs)
+      audio = makeAudio(globalThis.__TRENCH_SFX__?.[name] ?? `${base}${name}.ogg`) ?? null;
       if (audio) audio.preload = 'auto';
     } catch {
       audio = null;

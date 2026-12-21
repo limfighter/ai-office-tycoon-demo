@@ -4,9 +4,13 @@
   --card: #0f2d4a;
   --card-2: #143a5e;
   --ink: #eaf4ff;
-  --muted: #a8c2dc;
+  --muted: #bcd3ea;
   --line: #2a5378;
-  --accent: #ffd166;      /* 숫자·강조 글자 */
+  /* 색 규칙 (비주얼 4번): 노란 글자 = 가진 것(크레딧·배수·+N), 흰 굵은 글자 = 값,
+     청록 = 목표·진행(다음 목표·막대·도감 완성). 노란 바탕 버튼 = 지금 누를 수 있는 것 */
+  --accent: #ffd166;      /* 가진 것 */
+  --cost: #eaf4ff;        /* 값 */
+  --goal: #6ff3d6;        /* 목표·진행 */
   --accent-ink: #2a1d00;  /* 강조색 버튼 위 글자 */
   --glow: #6ff3d6;        /* 생물·불빛 */
   --danger: #ff9a8f;
@@ -26,18 +30,27 @@ main { max-width: 720px; margin: 0 auto; padding: 12px 14px 40px; }
 h2 { font-size: 1rem; margin: 0 0 6px; display: flex; align-items: center; gap: 8px; }
 h2::before { content: ''; flex: none; width: 4px; height: 1.05em; border-radius: 2px; background: var(--glow); box-shadow: 0 0 8px var(--glow); }
 .hint { font-size: 0.8rem; color: var(--muted); margin: 0 0 10px; line-height: 1.4; }
-.label { font-size: 0.72rem; color: var(--muted); }
+.label { font-size: 0.78rem; color: var(--muted); }
 
 .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
 .top h1 { font-size: 1.3rem; margin: 0; letter-spacing: -0.02em; }
+.top-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .lang { font: inherit; font-size: 0.8rem; min-height: 44px; min-width: 44px; padding: 4px 14px;
   border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
+/* 보상형 광고 버튼: SDK가 있을 때만 헤더에 보인다(숨김 상태에서는 자리도 차지하지 않음) */
+.ad-btn { font: inherit; font-size: 0.8rem; font-weight: 700; min-height: 44px; min-width: 44px; padding: 4px 12px;
+  border-radius: 999px; border: 1px solid var(--accent); background: var(--card); color: var(--accent); cursor: pointer; white-space: nowrap; }
+.ad-btn[hidden] { display: none; }
+.ad-btn:disabled { border-color: var(--line); color: var(--muted); cursor: default; }
+.ad-note { margin: -2px 0 8px; font-size: 0.8rem; color: var(--danger); line-height: 1.35; }
+.ad-note:empty { display: none; }
 
 /* 위쪽 숫자: 스크롤해도 늘 보인다 */
 .hud { position: sticky; top: 0; z-index: 10; display: flex; justify-content: space-between; gap: 12px;
   background: rgba(7, 26, 46, 0.94); backdrop-filter: blur(6px); padding: 8px 2px; border-bottom: 1px solid var(--line); }
 .hud > div { display: flex; flex-direction: column; }
 .hud-depth { align-items: flex-end; text-align: right; }
+.hud .hud-depth strong { color: var(--ink); } /* 수심은 돈이 아니라서 노랑이 아니다 (비주얼 4번) */
 .hud strong { font-size: 1.45rem; font-variant-numeric: tabular-nums; color: var(--accent); line-height: 1.15; }
 .hud .rate { font-size: 0.85rem; color: var(--glow); font-variant-numeric: tabular-nums; }
 .hud .zone { font-size: 0.8rem; color: var(--muted); }
@@ -45,7 +58,9 @@ h2::before { content: ''; flex: none; width: 4px; height: 1.05em; border-radius:
 /* 바다 장면: 기지 관측창. 둥근 테두리 한 겹, 색은 수심에 따라 이어서 바뀐다(src/seacolor.js) */
 .sea { --depth: 0; --pz: 0; --sea-top: var(--sea-sunlit-a); --sea-bot: var(--sea-sunlit-b);
   --far: #1d6fa8; --mid: #13507f; --near: #0d3a5e; --coral: #e8916f; --kelp: #2f8a5f;
-  position: relative; height: 270px; margin: 10px 0 12px; border-radius: 26px; overflow: hidden;
+  /* 기지 폭(--bw)과 채집 캡슐 높이(--cb): 캡슐은 기지 가운데 돔에 얹힌다 (비주얼 1번) */
+  container-type: inline-size; --bw: min(86cqw, 470px); --cb: calc(var(--bw) * 0.2 - 4px);
+  position: relative; height: 270px; margin: 8px 0 6px; border-radius: 26px; overflow: hidden;
   background: linear-gradient(180deg, var(--sea-top), var(--sea-bot)); border: 4px solid #1f4266;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
   display: grid; place-items: center; transition: background 1.2s; }
@@ -55,6 +70,12 @@ h2::before { content: ''; flex: none; width: 4px; height: 1.05em; border-radius:
 .sea[data-zone="twilight"] { --coral: #8a6bc4; }
 html.high-contrast .sea { background: linear-gradient(180deg, var(--sea-twilight-a), var(--sea-twilight-b)); }
 .scene { position: absolute; inset: 0; pointer-events: none; }
+/* 먼 배경 그림: 바닥이 보이게 아래쪽 기준으로 채운다. 그림이 있으면 SVG 먼 지형은 숨긴다 */
+.bg-art { position: absolute; inset: -4% -2% 0; background: center 78% / cover no-repeat;
+  transform: translateY(calc((1 - var(--pz)) * 6px)); transition: transform 1.2s ease-out; }
+.sea.has-bg-art .pl-far { display: none; }
+.bg-mid { inset: 0; background-position: center bottom; transform: translateY(calc((1 - var(--pz)) * 12px)); }
+.sea.has-mid-art .terrain { display: none; }
 .scene .ray { position: absolute; top: -20%; left: 15%; width: 60px; height: 140%; transform: rotate(18deg);
   background: linear-gradient(180deg, rgba(255, 255, 255, calc(0.2 - var(--depth) * 0.2)), rgba(255, 255, 255, 0)); }
 .scene .ray.r2 { left: 60%; width: 34px; transform: rotate(12deg); }
@@ -63,6 +84,8 @@ html.high-contrast .sea { background: linear-gradient(180deg, var(--sea-twilight
   background: linear-gradient(180deg, rgba(255, 236, 190, 0.32), rgba(255, 236, 190, 0) 85%);
   clip-path: polygon(42% 0, 58% 0, 100% 100%, 0 100%); opacity: calc((var(--depth) - 0.25) * 1.5); }
 .lamp.l2 { left: auto; right: -6%; transform: rotate(16deg); }
+/* 그림 배경 위에서는 기지 조명을 반쯤만: 회색 막처럼 그림을 덮지 않게 (심해층 발광 톤, docs/art-direction.md) */
+.sea.has-bg-art .lamp { opacity: calc((var(--depth) - 0.25) * 0.7); }
 .layer { position: absolute; inset: 0; }
 .terrain { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 58%; }
 .tz { display: none; }
@@ -97,10 +120,8 @@ html.high-contrast .sea { background: linear-gradient(180deg, var(--sea-twilight
 /* 깊을수록 가장자리가 어두워진다 */
 .vignette { position: absolute; inset: 0; box-shadow: inset 0 0 calc(30px + var(--depth) * 70px) rgba(0, 0, 0, calc(0.25 + var(--depth) * 0.45)); }
 /* 수심 숫자 하나 */
-.depth-tag { position: absolute; right: 12px; top: 12px; z-index: 5; font-size: 0.78rem; font-weight: 800; color: var(--ink);
-  background: rgba(3, 10, 23, 0.6); padding: 2px 10px; border-radius: 10px; font-variant-numeric: tabular-nums; }
 /* 채집 버튼: 둥근 샘플 캡슐. 바깥 고리가 천천히 퍼진다 */
-.collect { position: relative; z-index: 2; font: inherit; font-weight: 800; width: 96px; height: 96px; min-height: 96px; padding: 0;
+.collect { position: absolute; z-index: 2; left: 50%; bottom: var(--cb); margin-left: -48px; font: inherit; font-weight: 800; width: 96px; height: 96px; min-height: 96px; padding: 0;
   border-radius: 50%; border: 3px solid var(--accent-ink); color: var(--accent-ink); cursor: pointer; touch-action: manipulation;
   background: radial-gradient(circle at 36% 30%, #fff0c4, var(--accent) 52%, #e2a93c);
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
@@ -116,19 +137,34 @@ html.high-contrast .sea { background: linear-gradient(180deg, var(--sea-twilight
   padding: 2px 10px; border-radius: 999px; }
 .auto-note:empty { display: none; }
 .fx { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
-.pop { position: absolute; left: calc(50% + var(--dx, 0px)); top: 26%; transform: translateX(-50%); font-weight: 800;
+.pop { position: absolute; left: calc(50% + var(--dx, 0px)); bottom: calc(var(--cb) + 92px); transform: translateX(-50%); font-weight: 800;
   color: var(--accent); text-shadow: 0 2px 0 var(--paper); animation: pop 1s ease-out forwards; }
 @keyframes pop { from { opacity: 1; transform: translate(-50%, 0); } to { opacity: 0; transform: translate(-50%, -60px); } }
-.ripple { position: absolute; left: 50%; top: 50%; width: 118px; height: 118px; margin: -59px 0 0 -59px; border-radius: 50%;
+.ripple { position: absolute; left: 50%; bottom: calc(var(--cb) - 11px); width: 118px; height: 118px; margin-left: -59px; border-radius: 50%;
   border: 2px solid var(--glow); animation: ripple 0.7s ease-out forwards; }
 @keyframes ripple { from { transform: scale(1); opacity: 0.9; } to { transform: scale(2.1); opacity: 0; } }
 /* 떠다니는 장비, 거품, 깊은 곳의 빛 알갱이 */
 .fleet { position: absolute; inset: 0; }
 /* 기지: 둥근 창 모듈 셋. 남색 몸체에 금색 창 불빛만 */
-.base { position: absolute; z-index: 1; right: 4%; bottom: 6px; width: min(38%, 170px); aspect-ratio: 160 / 70; }
+.base { position: absolute; z-index: 1; left: 50%; bottom: 0; width: var(--bw); aspect-ratio: 320 / 110; transform: translateX(-50%);
+  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.35)); }
 .base-art { display: block; width: 100%; height: 100%; }
 .b-mod { fill: #1f4266; stroke: #2e5d88; stroke-width: 1.5; } .b-tube { fill: #173556; }
-.b-win { fill: var(--accent); opacity: 0.85; } .b-hatch { fill: #0d2440; stroke: var(--glow); stroke-width: 1; }
+.b-win { fill: var(--accent); opacity: 0.9; filter: drop-shadow(0 0 3px rgba(255, 209, 102, 0.7)); }
+.b-hatch { fill: #0d2440; stroke: var(--glow); stroke-width: 1; }
+.b-hub { fill: #24507a; } .b-band { fill: #2e5d88; } .b-legs { fill: #173556; }
+.b-dome { fill: rgba(111, 243, 214, 0.14); stroke: rgba(111, 243, 214, 0.55); stroke-width: 1.5; }
+.b-shine { fill: none; stroke: rgba(255, 255, 255, 0.35); stroke-width: 2; stroke-linecap: round; }
+.b-beacon { fill: var(--glow); filter: drop-shadow(0 0 4px var(--glow)); animation: beacon 2.4s ease-in-out infinite; }
+@keyframes beacon { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+/* 처음부터 보이는 작은 물고기 떼: 누를 수 없고 지나가기만 한다. 움직임 줄이기에서는 제자리에 멈춘다 */
+.fish { position: absolute; width: 16px; height: 8px; color: rgba(234, 244, 255, 0.55); animation: school 24s linear infinite; }
+.fish svg { display: block; width: 100%; height: 100%; fill: currentColor; transform: scaleX(-1); }
+.fish:nth-of-type(4) svg { transform: none; }
+.fish:nth-of-type(1) { left: 22%; top: 20%; animation-delay: -4s; } .fish:nth-of-type(2) { left: 26%; top: 24%; animation-delay: -4.6s; width: 12px; height: 6px; }
+.fish:nth-of-type(3) { left: 19%; top: 27%; animation-delay: -5.1s; width: 13px; height: 6px; }
+.fish:nth-of-type(4) { left: 70%; top: 36%; animation-duration: 31s; animation-delay: -18s; animation-direction: reverse; }
+@keyframes school { 0% { left: -6%; transform: translateY(0); } 50% { transform: translateY(-8px); } 100% { left: 104%; transform: translateY(0); } }
 .launch { position: absolute; left: 50%; bottom: 0; width: 26px; height: 26px; margin-left: -13px; color: var(--ink);
   animation: launch 1.6s ease-in forwards; pointer-events: none; }
 .launch .icon { width: 100%; height: 100%; }
@@ -136,7 +172,7 @@ html.high-contrast .sea { background: linear-gradient(180deg, var(--sea-twilight
   100% { transform: translate(-140px, -90px) scale(0.8); opacity: 0; } }
 .float { position: absolute; width: 30px; height: 30px; color: var(--ink); animation: bob calc(3s + var(--bob) * 0.7s) ease-in-out infinite alternate; }
 .float .icon { width: 30px; height: 30px; filter: drop-shadow(0 0 4px rgba(111, 243, 214, 0.35)); }
-.float .count { position: absolute; left: 24px; top: -6px; font-size: 0.68rem; font-weight: 800; color: var(--ink);
+.float .count { position: absolute; left: 24px; top: -6px; font-size: 0.75rem; font-weight: 800; color: var(--ink);
   background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 0 4px; white-space: nowrap; }
 @keyframes bob { from { transform: translateY(-4px); } to { transform: translateY(5px); } }
 .bubble { position: absolute; bottom: 20px; width: 6px; height: 6px; border-radius: 50%; border: 1px solid rgba(234, 244, 255, 0.55);
@@ -180,21 +216,28 @@ html.high-contrast .sea { background: linear-gradient(180deg, var(--sea-twilight
 .sea.dive { animation: dive 0.9s ease-out; }
 @keyframes dive { 0% { filter: brightness(1.6); } 100% { filter: none; } }
 
-/* 다음 수심 */
-.goal { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+/* 다음 목표 하나 (#134): 크게는 하나만, 다른 선택은 작은 보조 줄로 */
+.goal { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 10px; }
 .goal-head { display: flex; align-items: baseline; gap: 8px; }
-.goal-head strong { font-size: 1.2rem; color: var(--accent); }
+.goal-head strong { font-size: 1.2rem; color: var(--goal); }
 .goal-head .zone { color: var(--muted); font-size: 0.8rem; }
 .goal-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
 /* 좁은 폰·큰 글자에서도 선체 버튼 글자는 한 줄로 선다. 좁아지면 안내 문장이 먼저 줄을 바꾼다 (#114) */
 .goal-foot small { flex: 1 1 150px; min-width: 0; color: var(--muted); font-size: 0.8rem; }
 .goal-foot [data-hull] { flex: none; white-space: nowrap; }
 .goal-note { margin: 0; color: var(--muted); font-size: 0.85rem; }
+.goal-foot [data-goal-progress] { font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 700; }
+.goal-alt { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 4px;
+  color: var(--muted); font-size: 0.8rem; }
+/* #227 후보 C: 살 수 없을 때는 선체 보조 줄을 통째로 숨긴다 */
+.goal-alt[hidden] { display: none; }
+.goal-alt button { font-size: 0.8rem; }
 .bar { height: 10px; background: var(--paper); border-radius: 999px; overflow: hidden; margin-top: 8px; border: 1px solid var(--line); }
 .bar .fill { height: 100%; width: 0; background: var(--glow); transition: width 0.25s; }
 
-/* 승무원 대사: 관측창 밑 한 줄 자막 띠. 자리를 늘 잡아 두어 뜨고 질 때 화면이 밀리지 않는다 */
-.talk { display: flex; align-items: center; gap: 8px; min-height: 36px; margin: -4px 4px 10px; padding: 0 4px;
+/* 승무원 대사: 관측창 밑 한 줄 자막 띠. 자리를 늘 잡아 두어 뜨고 질 때 화면이 밀리지 않는다.
+   높이는 한 줄(30px)로 줄여 장비·연구가 처음 화면에 더 올라온다 (비주얼 3번) */
+.talk { display: flex; align-items: center; gap: 8px; min-height: 30px; margin: -2px 4px 6px; padding: 0 4px;
   pointer-events: none; opacity: 0; transition: opacity 0.25s; }
 .talk.show { opacity: 1; }
 .talk .face { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--card-2); border: 2px solid var(--crew, var(--line));
@@ -211,14 +254,34 @@ html.high-contrast .sea { background: linear-gradient(180deg, var(--sea-twilight
 .columns { display: grid; grid-template-columns: 1fr; gap: 18px; }
 @media (min-width: 900px) {
   main { max-width: 1040px; }
-  .sea { height: 340px; }
+  .sea { height: 340px; --bw: min(86cqw, 600px); }
   .columns { grid-template-columns: 3fr 2fr; align-items: start; }
+  /* 생물 도감은 두 칸 아래 가로 한 줄. 도감이 왼쪽 칸에만 있으면 왼쪽만 길어져 두 칸 높이가 어긋난다 (비주얼 3번) */
+  .gear { grid-area: 1 / 1; } .lab { grid-area: 1 / 2; } .codex { grid-area: 2 / 1 / 3 / 3; }
+}
+/* 바다 창과 다음 목표는 감싸는 칸 없이 흐른다. 폰에서도 위쪽 숫자(.hud)가 화면 끝까지 붙어 있게 */
+.stage { display: contents; }
+/* 큰 모니터(1560px 이상): 좌우 여백 대신 두 단. 왼쪽은 바다 창·목표가 화면에 붙어 있고,
+   오른쪽에서 장비·연구·도감을 내려 본다 (#202 1번). 그보다 좁으면 두 단의 바다 창이
+   너무 좁아져서(1400×900에서 719×486) 한 단 그대로 */
+@media (min-width: 1560px) {
+  main { max-width: 1840px; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); column-gap: 28px; align-items: start; }
+  .stage { display: flex; flex-direction: column; position: sticky; top: 12px; }
+  .stage .hud { position: static; }
+  .sea { height: min(54vh, 560px); --bw: min(72cqw, 700px); }
+  .columns { padding-top: 12px; }
+  .gear, .lab, .codex, .bp { scroll-margin-top: 12px; }
+  /* 새 판 첫 화면(장비·연구·도감이 아직 안 열림, #227 A): 오른쪽 단이 비지 않게 가운데 한 단 */
+  main.first-screen { grid-template-columns: minmax(0, 1fr); max-width: 1180px; }
+  main.first-screen .stage { position: static; }
 }
 
 /* 장비 */
 .amount { display: flex; gap: 6px; margin-bottom: 8px; }
+/* #227 후보 C: 첫 선체 강화 전에는 수량 칩을 숨긴다 */
+.amount[hidden] { display: none; }
 .amount button { font: inherit; font-size: 0.85rem; min-height: 44px; min-width: 56px; border-radius: 8px; border: 1px solid var(--line);
-  background: var(--card); color: var(--ink); cursor: pointer; }
+  background: transparent; color: var(--muted); cursor: pointer; }
 .amount button[aria-pressed="true"] { background: var(--card-2); border: 2px solid var(--glow); color: var(--glow); font-weight: 800; }
 .gear-list, .lab-list { display: flex; flex-direction: column; gap: 8px; }
 .gear-row { font: inherit; width: 100%; text-align: left; display: flex; align-items: center; gap: 10px; min-height: 64px; padding: 8px 10px;
@@ -236,11 +299,11 @@ html.high-contrast .sea { background: linear-gradient(180deg, var(--sea-twilight
 .g-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .g-name { font-weight: 700; font-size: 0.95rem; }
 .g-name em { font-style: normal; font-weight: 400; color: var(--muted); font-size: 0.8rem; margin-left: 4px; }
-.g-main small, .g-cost small { font-size: 0.75rem; color: var(--muted); }
+.g-main small, .g-cost small { font-size: 0.78rem; color: var(--muted); }
 .ms { display: block; height: 4px; background: var(--paper); border-radius: 999px; overflow: hidden; margin-top: 2px; }
-.ms span { display: block; height: 100%; background: var(--accent); }
+.ms span { display: block; height: 100%; background: var(--goal); }
 .g-cost { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; }
-.g-cost strong { color: var(--accent); font-variant-numeric: tabular-nums; }
+.g-cost strong { color: var(--cost); font-weight: 800; font-variant-numeric: tabular-nums; }
 
 /* 연구 */
 .lab-card { font: inherit; text-align: left; display: flex; flex-direction: column; gap: 3px; min-height: 64px; padding: 10px 12px; border-radius: 12px;
@@ -249,7 +312,7 @@ html.high-contrast .sea { background: linear-gradient(180deg, var(--sea-twilight
 .lab-card.locked { border-style: dashed; color: var(--muted); }
 .lab-card small { color: var(--muted); font-size: 0.78rem; }
 .lab-head { width: 100%; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
-.lab-head strong { color: var(--accent); white-space: nowrap; }
+.lab-head strong { color: var(--cost); font-weight: 800; white-space: nowrap; }
 .lab-card .lab-pay { align-self: flex-end; }
 .lab-done { font-size: 0.8rem; color: var(--muted); margin: 4px 0 0; }
 .branch { background: var(--card-2); border: 2px solid var(--accent); border-radius: 12px; padding: 10px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 4px; }
@@ -257,7 +320,7 @@ html.high-contrast .sea { background: linear-gradient(180deg, var(--sea-twilight
 .branch-picks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
 .up { font: inherit; font-size: 0.85rem; min-height: 44px; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--accent);
   background: var(--accent); color: var(--accent-ink); cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 1px; font-weight: 700; }
-.up small { font-weight: 400; font-size: 0.72rem; }
+.up small { font-weight: 400; font-size: 0.78rem; }
 .up:disabled { background: var(--paper); color: var(--muted); border-color: var(--line); cursor: default; }
 .branch .up { background: var(--card); color: var(--ink); border-color: var(--line); }
 .branch .up small { color: var(--muted); }
@@ -270,21 +333,27 @@ html.high-contrast .sea { background: linear-gradient(180deg, var(--sea-twilight
 .save-actions button { font: inherit; font-size: 0.85rem; min-height: 44px; border-radius: 8px; border: 1px solid var(--ink); background: var(--card-2); color: var(--ink); cursor: pointer; flex: 1; }
 .save-msg { font-size: 0.8rem; margin: 6px 0 10px; min-height: 1em; color: var(--muted); }
 .save-msg.error { color: var(--danger); }
-/* 생물 도감 */
-.codex { margin: 14px 0 6px; }
+/* 생물 도감: 한 구역을 한 줄에 눕힌 납작한 카드로. 그림은 왼쪽, 이름·설명은 오른쪽 (비주얼 3번) */
+.codex { margin: 0; }
 .codex h2 { margin-bottom: 4px; }
-.codex-zone h3 { font-size: 0.9rem; margin: 10px 0 6px; display: flex; justify-content: space-between; gap: 8px; }
+.codex-zone h3 { font-size: 0.9rem; margin: 8px 0 4px; display: flex; justify-content: space-between; gap: 8px; }
 .codex-zone h3 span { color: var(--muted); font-weight: 400; font-size: 0.8rem; }
-.codex-zone.done h3 span { color: var(--accent); font-weight: 700; }
-.codex-zone ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-.codex-card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
-.codex-card .art { display: block; width: 54px; height: 36px; color: var(--glow); }
+.codex-zone.done h3 span { color: var(--goal); font-weight: 700; }
+.codex { container-type: inline-size; }
+/* 도감 카드는 다 찾은 뒤에도 그림 높이(48px) 안에 이름 한 줄·설명 두 줄이 들어가는 낙작한 카드다.
+   설명 두 줄에 글자 칸이 260px쯤 필요해서, 도감 폭에 따라 한 구역 네 장을 1열(폰)·2열(두 단 오른쪽)·4열로 놓는다 (#208) */
+.codex-zone ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr; gap: 6px; }
+@container (min-width: 520px) { .codex-zone ul { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (min-width: 960px) { .codex-zone ul { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.codex-card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 6px 6px; display: flex; align-items: center; gap: 8px; }
+.codex-card .art { display: block; flex: none; width: 48px; height: 48px; color: var(--glow); }
+.codex-card .txt { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .codex-card .creature-art { width: 100%; height: 100%; }
-.codex-card b { font-size: 0.85rem; } .codex-card small { font-size: 0.72rem; color: var(--muted); }
+.codex-card b { font-size: 0.82rem; line-height: 1.25; } .codex-card small { font-size: 0.75rem; color: var(--muted); line-height: 1.25; word-break: keep-all; overflow-wrap: anywhere; }
 .codex-card.unknown { border-style: dashed; }
 .codex-card.unknown .creature-art * { fill: #3f6f99; stroke: #3f6f99; fill-opacity: 1; }
 .gear-row.milestone { animation: milestone 0.9s ease-out; }
-@keyframes milestone { 0% { box-shadow: 0 0 0 0 var(--accent); } 40% { box-shadow: 0 0 0 6px var(--accent); } 100% { box-shadow: 0 0 0 0 transparent; } }
+@keyframes milestone { 0% { box-shadow: 0 0 0 0 var(--goal); } 40% { box-shadow: 0 0 0 6px var(--goal); } 100% { box-shadow: 0 0 0 0 transparent; } }
 .settings summary { cursor: pointer; font-weight: 700; font-size: 0.9rem; min-height: 44px; display: flex; align-items: center; }
 .settings label { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 0.88rem; cursor: pointer; }
 .settings input { width: 20px; height: 20px; }
@@ -313,7 +382,7 @@ html.high-contrast .sea { background: linear-gradient(180deg, var(--sea-twilight
 .end-card p { margin: 0; }
 .end-card .end-stats { font-weight: 700; color: var(--glow); font-size: 0.9rem; }
 .end-code { display: flex; flex-direction: column; gap: 4px; font-size: 0.8rem; color: var(--muted); }
-.end-code textarea { font: 0.72rem/1.3 ui-monospace, monospace; width: 100%; resize: none; background: var(--paper); color: var(--ink);
+.end-code textarea { font: 0.75rem/1.3 ui-monospace, monospace; width: 100%; resize: none; background: var(--paper); color: var(--ink);
   border: 1px solid var(--line); border-radius: 8px; padding: 6px; word-break: break-all; } .end-card .ret-hint { color: var(--muted); font-size: 0.85rem; }
 .end-card button.ghost { background: var(--card-2); color: var(--ink); border: 1px solid var(--line); }
 /* 정식판 소식: 링크가 없는 동안은 죽은 버튼 대신 한 줄만 (#130) */
@@ -340,16 +409,26 @@ html.high-contrast .sea { background: linear-gradient(180deg, var(--sea-twilight
 .bp-guide small { color: var(--muted); font-size: 0.78rem; line-height: 1.35; }
 .bp-guide:hover { border-style: solid; }
 .bp.spot { box-shadow: 0 0 0 3px var(--glow), 0 0 18px rgba(111, 243, 214, 0.35); border-radius: 12px; }
+/* #227 후보 D: 갈래가 열렸는데 갈래 카드가 화면 밖인 좁은 화면에서 목표 칸이 알리는 안내와 그 자리로 가는 버튼.
+   넓은 화면(900px 이상)은 갈래 카드가 옆 칸에 같이 보이므로 안내를 숨긴다 */
+.branch-guide { font: inherit; width: 100%; min-height: 44px; margin-top: 10px; padding: 8px 12px; display: flex; align-items: center; gap: 10px;
+  text-align: left; border: 1px solid var(--accent); border-radius: 10px; background: var(--paper); color: var(--ink); cursor: pointer; }
+.branch-guide-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.branch-guide b { color: var(--accent); font-size: 0.9rem; }
+.branch-guide small { color: var(--muted); font-size: 0.78rem; line-height: 1.35; }
+.branch-guide:hover { box-shadow: 0 0 0 1px var(--accent); }
+.branch.spot { box-shadow: 0 0 0 3px var(--glow), 0 0 18px rgba(111, 243, 214, 0.35); }
+@media (min-width: 900px) { .branch-guide { display: none; } }
 .lab-card.owned { border-color: var(--glow); }
 .end-card button { font: inherit; width: 100%; min-height: 44px; border-radius: 8px; border: 0; background: var(--accent); color: var(--accent-ink); font-weight: 800; cursor: pointer; }
 
 /* 패널 다듬기 (#53): 카드는 위가 조금 밝은 같은 규칙, 살 수 있는 것은 빛난다 */
 .goal, .gear-row, .lab-card, .codex-card, .save, .settings { background: linear-gradient(180deg, var(--card-2), var(--card)); }
-.goal { border-radius: 14px; padding: 14px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25); }
+.goal { border-radius: 14px; padding: 12px 14px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25); }
 .goal .bar { position: relative; height: 12px; }
 .goal .bar::after { content: ''; position: absolute; inset: 0; pointer-events: none;
   background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 1px), rgba(234, 244, 255, 0.18) calc(10% - 1px) 10%); }
-.goal .bar .fill { background: linear-gradient(90deg, var(--glow), var(--accent)); box-shadow: 0 0 10px rgba(111, 243, 214, 0.5); }
+.goal .bar .fill { background: var(--goal); box-shadow: 0 0 10px rgba(111, 243, 214, 0.5); }
 .goal [data-hull]:not(:disabled) { animation: ready 1.4s ease-in-out infinite alternate; }
 @keyframes ready { from { box-shadow: 0 0 0 0 rgba(255, 209, 102, 0.6); } to { box-shadow: 0 0 0 5px rgba(255, 209, 102, 0); } }
 .up:not(:disabled) { box-shadow: 0 3px 0 var(--accent-ink); }
@@ -360,15 +439,20 @@ html.high-contrast .sea { background: linear-gradient(180deg, var(--sea-twilight
 .gear-row:not(:disabled):hover, .lab-card:not(:disabled):hover { transform: translateY(-1px); }
 .gear-row:disabled, .lab-card:disabled { background: var(--paper); box-shadow: none; }
 .g-icon { background: radial-gradient(circle at 50% 35%, #1f5683, var(--card-2) 70%); border: 1px solid var(--line); }
+.g-icon:has(img.art-png) { width: 56px; height: 56px; padding: 3px; }
 .gear-row:not(:disabled) .g-icon { box-shadow: inset 0 0 10px rgba(111, 243, 214, 0.25); }
-.ms { height: 5px; } .ms span { background: linear-gradient(90deg, var(--accent), #ffb347); }
+.ms { height: 5px; } .ms span { background: var(--goal); }
 .codex-zone h3 { padding-bottom: 4px; border-bottom: 1px solid var(--line); }
-.codex-card { border-radius: 12px; padding: 10px; }
-.codex-card .art { width: 64px; height: 42px; }
-.codex-card:not(.unknown) .art { filter: drop-shadow(0 0 6px var(--glow)); }
+.codex-card { border-radius: 12px; padding: 6px 6px; }
+.codex-card .art { width: 48px; height: 48px; }
+.codex-card:not(.unknown) .art { filter: drop-shadow(0 0 2px var(--glow)); }
+/* 심해층 아래 생물 그림은 몸이 어두워 남색 칸에 묻히므로 옅은 빛 테두리를 둘러 윤곽을 살린다.
+   48px 그림에 6~7px 발광을 얹으면 몸통이 번져 흰 얼룩이 되므로 테두리 1px + 발광 2px로 줄인다 */
+.codex-zone:is([data-zone="midnight"], [data-zone="abyss"], [data-zone="trench"]) .codex-card:not(.unknown) .art {
+  filter: drop-shadow(0 0 1px rgba(200, 230, 255, 0.8)) drop-shadow(0 0 2px rgba(111, 243, 214, 0.55)); }
 .codex-card.unknown { background: var(--card); border-color: #3f6f99; }
 .codex-card:not(.unknown) { border-color: var(--glow); }
-.codex-zone.done h3 { color: var(--accent); }
+.codex-zone.done h3 { color: var(--goal); }
 .dock { backdrop-filter: blur(6px); }
 html.high-contrast body { background: var(--paper); }
 html.high-contrast .goal, html.high-contrast .gear-row, html.high-contrast .lab-card, html.high-contrast .codex-card { background: var(--card); }
@@ -381,6 +465,11 @@ html.modal-open, html.modal-open body { overflow: hidden; }
 html.modal-open .dock { display: none; }
 @media (max-width: 520px) {
   main { padding-bottom: 90px; }
+  /* 360px 큰 글자(특히 영문 제목)에서도 제목·광고·언어 버튼이 헤더 한 줄에 들어가게 여백을 줄인다 */
+  .top { gap: 6px; }
+  .top-actions { gap: 4px; }
+  .ad-btn, .lang { padding: 4px 8px; }
+  html.big-text .top h1 { font-size: 1.15rem; }
   .dock { position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 20; display: grid; grid-template-columns: auto 1fr 1fr; gap: 8px;
     align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 6px; }
   .dock-money { font-weight: 800; font-variant-numeric: tabular-nums; padding: 0 4px; color: var(--accent); }
@@ -388,14 +477,27 @@ html.modal-open .dock { display: none; }
   .dock .ready:not(:empty) { display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 10px; background: var(--accent); color: var(--accent-ink); font-size: 0.8em; }
   .lab { min-height: calc(100vh - 80px); }
 }
+/* 세로가 짧은 폰(360×640)에서는 화면 아래 고정 막대가 목표 칸 버튼을 덮었다 — 큰 글자에서 `사기` 아래 27px,
+   기본에서도 `선체 강화` 44px가 막대 밑이었다 (#157). 목표 칸 버튼 아래(645px)와 막대(70px)를 합치면
+   715px가 필요해서, 그보다 짧은 화면에서는 막대를 화면 흐름 끝(본문 마지막)에 둔다. 본문 아래 여백도
+   고정 막대 몫(90px)을 뺀다. 세로 720px가 넘는 폰(390×844·412×915)과 PC는 지금처럼 늘 보이는 막대다 */
+@media (max-width: 520px) and (max-height: 719px) {
+  main { padding-bottom: 24px; }
+  .dock { position: static; left: auto; right: auto; bottom: auto; margin-top: 14px; }
+}
 
 html.big-text { font-size: 118%; }
 html.high-contrast {
   --paper: #000000; --card: #000000; --card-2: #0b1a2a; --ink: #ffffff; --muted: #e6eef7; --line: #ffffff;
-  --accent: #ffe08a; --accent-ink: #000000; --glow: #7dffe4; --danger: #ffc2bb;
+  --accent: #ffe08a; --accent-ink: #000000; --glow: #7dffe4; --danger: #ffc2bb; --cost: #ffffff; --goal: #7dffe4;
   --sea-sunlit-a: #0a3358; --sea-sunlit-b: #062440; --sea-twilight-a: #06243f; --sea-twilight-b: #03152a;
 }
 html.high-contrast .gear-row, html.high-contrast .lab-card, html.high-contrast .goal, html.high-contrast .up { border-width: 2px; }
+
+/* 첫 화면 단계적 열기(#227 A): 새로 열린 칸은 살짝 떠오르며 나타난다 */
+.reveal-in { animation: reveal-in 0.5s ease-out; }
+@keyframes reveal-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.dock[hidden], .dock button[hidden], [data-lab-head][hidden], [data-lab][hidden], [data-branch][hidden], [data-gear-box][hidden], [data-codex-box][hidden] { display: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
@@ -409,8 +511,8 @@ html.less-motion *, html.less-motion *::before, html.less-motion *::after { anim
 .found.show { opacity: 1; transform: translate(-50%, 0); }
 .found .art { flex: 0 0 64px; height: 46px; } .found .creature-art { width: 100%; height: 100%; filter: drop-shadow(0 0 6px var(--cr-glow, var(--glow))); }
 .found-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.found-text small { color: var(--glow); font-size: 0.7rem; font-weight: 700; } .found-text b { font-size: 0.95rem; }
-.found-text span { font-size: 0.75rem; color: var(--muted); } .found-text em { font-style: normal; font-size: 0.72rem; color: var(--accent); font-weight: 700; }
+.found-text small { color: var(--glow); font-size: 0.75rem; font-weight: 700; } .found-text b { font-size: 0.95rem; }
+.found-text span { font-size: 0.75rem; color: var(--muted); } .found-text em { font-style: normal; font-size: 0.78rem; color: var(--goal); font-weight: 700; }
 html.less-motion .found, html.less-motion .found.show { transform: translate(-50%, 0); }
 
 /* 승무원 배치 (정식판) */
@@ -447,3 +549,41 @@ html.less-motion .found, html.less-motion .found.show { transform: translate(-50
 .signal-note { position: absolute; left: 10px; bottom: 8px; margin: 0; padding: 3px 8px; border-radius: 8px; background: rgba(4, 12, 28, 0.72); color: var(--ink); font-size: 0.75rem; z-index: 2; }
 .signal-note[hidden] { display: none; }
 @media (max-width: 520px) { .signal { width: 96px; height: 96px; right: 3%; top: 22%; } }
+
+/* 생성 그림(PNG). 못 본 생물은 같은 그림을 실루엣으로 (docs/art-direction.md) */
+.art-png { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: auto; }
+.codex-card.unknown img.creature-art { filter: brightness(0) invert(0.35) sepia(1) hue-rotate(170deg) saturate(2); opacity: 0.8; }
+
+/* 손맛 (src/juice.js, docs/art-direction.md 8절). 움직임 줄이기에서는 알갱이를 만들지 않고 아래 애니메이션도 꺼져요 */
+.juice-dot { position: fixed; z-index: 60; width: 12px; height: 12px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, #fff 0 25%, var(--accent) 55%, rgba(255, 209, 102, 0) 72%); box-shadow: 0 0 10px rgba(255, 209, 102, 0.8); }
+.juice-spark { position: fixed; z-index: 60; width: 7px; height: 7px; border-radius: 2px; pointer-events: none; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+.juice-spark.glow { background: var(--glow); box-shadow: 0 0 10px var(--glow); border-radius: 50%; }
+/* 생성 그림 캡슐: 유리 구슬 그림이 버튼이 되고, 글자는 아래쪽 띠에 */
+.collect.has-art { width: 112px; height: 112px; min-height: 112px; margin-left: -56px; bottom: calc(var(--cb) - 10px);
+  background: center / contain no-repeat; border: 0; box-shadow: none; color: #fff; justify-content: flex-end; padding-bottom: 22px;
+  filter: drop-shadow(0 0 10px rgba(111, 243, 214, 0.45)); }
+.collect.has-art .claw { display: none; }
+.collect.has-art span, .collect.has-art strong { background: rgba(7, 26, 46, 0.78); padding: 0 7px; border-radius: 8px; line-height: 1.35; }
+.collect.has-art::before { border-color: rgba(111, 243, 214, 0.55); }
+.collect.has-art:active { box-shadow: none; filter: drop-shadow(0 0 16px rgba(111, 243, 214, 0.7)); }
+.collect.squish { animation: squish 0.24s ease-out; }
+@keyframes squish { 0% { transform: scale(1); } 30% { transform: scale(1.14, 0.84); } 60% { transform: scale(0.94, 1.08); } 100% { transform: scale(1); } }
+[data-credits] { display: inline-block; }
+[data-credits].bump { animation: bump 0.32s ease-out; }
+@keyframes bump { 0% { transform: scale(1); } 35% { transform: scale(1.18); color: #fff; } 100% { transform: scale(1); } }
+.sea.zone-hit { animation: zonehit 0.7s ease-out; }
+@keyframes zonehit { 0% { filter: brightness(1.8); transform: translate(0, 0); } 12% { transform: translate(-4px, 2px); } 24% { transform: translate(4px, -2px); }
+  36% { transform: translate(-3px, 1px); } 48% { transform: translate(2px, 0); } 60% { transform: translate(0, 0); } 100% { filter: none; transform: none; } }
+
+/* #245 다시 올 이유: 오늘의 관측 신호(정식판)와 돌아온 보고서·관측 카드 */
+.daily-btn { position: absolute; z-index: 6; left: 12px; bottom: 12px; width: 52px; height: 52px; border-radius: 50%;
+  border: 2px solid var(--accent); background: radial-gradient(circle, rgba(255, 224, 138, 0.55), rgba(7, 26, 46, 0.85) 70%);
+  box-shadow: 0 0 14px rgba(255, 224, 138, 0.6); cursor: pointer; padding: 0; animation: daily-pulse 1.6s ease-in-out infinite; }
+.daily-btn[hidden] { display: none; }
+.daily-ring { position: absolute; inset: 10px; border-radius: 50%; border: 2px solid var(--accent); opacity: 0.8; }
+@keyframes daily-pulse { 0%, 100% { box-shadow: 0 0 8px rgba(255, 224, 138, 0.45); } 50% { box-shadow: 0 0 22px rgba(255, 224, 138, 0.9); } }
+.card-mark { flex: 0 0 46px; height: 46px; border-radius: 50%; border: 2px solid var(--glow); box-shadow: 0 0 12px rgba(111, 243, 214, 0.45); }
+.card-mark.card-daily { border-color: var(--accent); box-shadow: 0 0 12px rgba(255, 224, 138, 0.55);
+  background: radial-gradient(circle, rgba(255, 224, 138, 0.5), transparent 70%); }
+.card-mark.card-report { background: radial-gradient(circle, rgba(111, 243, 214, 0.35), transparent 70%); }

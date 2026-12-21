@@ -2,7 +2,7 @@
 // 형식: SEA<버전>.<base64url(JSON)>.<체크섬>  (base64url에 '-'가 들어가므로 구분은 '.')
 // 옛 사무실 판(AOT1) 코드는 규칙이 달라 받지 않는다.
 import { SEA } from './balance.js';
-import { CREW_IDS, CREW_POSTS, fullFields } from './sea.js';
+import { CREW_IDS, CREW_POSTS, applyOffline, fullFields } from './sea.js';
 
 export const SAVE_VERSION = 1;
 export const STORAGE_KEY = 'ai-office-tycoon.sea';
@@ -23,17 +23,29 @@ function checksum(text) {
 const toB64Url = (s) => btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const fromB64Url = (s) => atob(s.replace(/-/g, '+').replace(/_/g, '/'));
 
-export function exportSave(state) {
-  const json = JSON.stringify(state);
+// A안(2026-12-18) 선체 단계 쪼개기 전 단계표의 수심. hullDepth가 없는 옛 코드는
+// 저장된 단계 번호를 이 표의 수심으로 읽어 새 표에서 같은 수심 단계를 찾는다.
+const OLD_HULL_DEPTHS = [0, 50, 120, 200, 350, 500, 650, 800, 1000, 1500, 2000, 3000, 4000, 4500, 5200, 6000, 7000, 8000, 9000, 10000];
+
+export function exportSave(state, b = SEA) {
+  // 단계 번호만으로는 표가 바뀔 때 수심이 밀리므로, 지금 단계의 수심을 같이 적는다
+  const hullDepth = b.hull[state.hull]?.depth;
+  const json = JSON.stringify(hullDepth === undefined ? state : { ...state, hullDepth });
   return `${PREFIX}.${toB64Url(json)}.${checksum(json)}`;
 }
 
 const isNum = (n) => typeof n === 'number' && Number.isFinite(n);
 const isInt = (n, min, max) => Number.isInteger(n) && n >= min && n <= max;
 const isIdList = (list, allowed) => Array.isArray(list) && new Set(list).size === list.length && list.every((x) => allowed.includes(x));
+// 'YYYY-MM-DD' 모양이면서 달력에 실제로 있는 날인지 (2026-02-30 같은 값 거절)
+const isDay = (v) => {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+};
 
 // 불러온 상태가 지금 게임 규칙에 맞는지 하나하나 본다
-// 정식판 칸(crew, outpost, signal, ending)이 없던 예전 저장에 기본값을 채운다. 있는 칸은 건드리지 않는다.
+// 정식판 칸(crew, outpost, signal, ending, daily)이 없던 예전 저장에 기본값을 채운다. 있는 칸은 건드리지 않는다.
 export function migrateState(s) {
   if (!s || typeof s !== 'object') return s;
   for (const [k, v] of Object.entries(fullFields())) if (s[k] === undefined) s[k] = v;
@@ -55,6 +67,10 @@ function validFullFields(s, producerIds) {
   if (g.slow !== undefined && typeof g.slow !== 'boolean') return false;
   if (!(s.ending === null || (s.ending && typeof s.ending === 'object' && isNum(s.ending.atMs) && s.ending.atMs >= 0
     && (s.ending.seen === undefined || typeof s.ending.seen === 'boolean')))) return false;
+  // 오늘의 관측(#245): lastDay는 null이거나 실제로 있는 날짜(YYYY-MM-DD), streak는 0 이상 정수
+  const d = s.daily;
+  if (!d || typeof d !== 'object' || !isInt(d.streak, 0, 1e6)) return false;
+  if (!(d.lastDay === null || isDay(d.lastDay))) return false;
   return true;
 }
 
@@ -108,6 +124,21 @@ export function importSave(code, { demo = false, b = SEA } = {}) {
     return { ok: false, reason: 'format' };
   }
   migrateState(state);
+  // 선체 단계를 수심 기준으로 맞춘다. hullDepth가 있으면 그 수심, 없으면 옛 단계표의 수심.
+  // 데모 표(단계가 옛 표보다 적음)에서는 맞추지 않아 정식판 저장이 그대로 거절된다.
+  if (b.hull.length > OLD_HULL_DEPTHS.length && Number.isInteger(state.hull)) {
+    const depth = isNum(state.hullDepth) ? state.hullDepth : OLD_HULL_DEPTHS[state.hull];
+    const idx = depth === undefined ? -1 : b.hull.findIndex((h) => h.depth === depth);
+    if (idx >= 0) state.hull = idx;
+  }
+  delete state.hullDepth;
+  // #245 옛 저장 호환: 열수 격벽 관문이 생기기 전에 2,333m 아래로 내려갔거나
+  // 전진 기지(4,000m)를 연 저장은 격벽을 이미 가진 것으로 넣어, 귀환 뒤 2,000m에서
+  // 갑자기 막히지 않게 한다. 정식판 표에만 있는 설계도라 데모 표에서는 넣지 않는다.
+  if (b.blueprints.ventBulkhead && Array.isArray(state.blueprints) && !state.blueprints.includes('ventBulkhead')
+    && ((b.hull[state.hull]?.depth ?? 0) >= 2333 || state.outpost?.open)) {
+    state.blueprints.push('ventBulkhead');
+  }
   if (!validateState(state, b)) return { ok: false, reason: 'shape' };
   // 데모에서 끝난 세이브를 정식판에서 불러오면 그대로 이어진다
   if (state.demo && !demo) state.demoEnded = false;
@@ -126,7 +157,9 @@ export function saveToStorage(storage, state, now = Date.now()) {
   if (!storage) return false;
   const prevSavedAt = state.savedAt;
   try {
-    state.savedAt = now;
+    // 기기 시계가 거꾸로 가도 savedAt은 뒤로 가지 않는다.
+    // 뒤로 가면 시계가 돌아왔을 때 그 구간을 자리 비운 수입으로 또 받는다.
+    state.savedAt = Math.max(now, prevSavedAt ?? now);
     const code = exportSave(state);
     // 덮어쓰기 전에 지금 본 슬롯이 멀쩡하면 백업으로 밀어 둔다
     const prev = storage.getItem(STORAGE_KEY);
@@ -139,6 +172,17 @@ export function saveToStorage(storage, state, now = Date.now()) {
     state.savedAt = prevSavedAt;
     return false;
   }
+}
+
+// 자리 비운 동안 수입을 받고, 받은 직후 바로 저장한다.
+// 자동 저장(5초)을 기다리면 그 전에 새로 고쳤을 때 savedAt이 옛 값이라 같은 구간을 또 받는다.
+// fromMs: 비우기 시작한 시각(저장 시각이나 화면이 숨은 시각). 없으면(옛 저장) 받을 것이 없다.
+export function applyOfflineAndSave(storage, state, fromMs, now = Date.now()) {
+  if (!fromMs) return { credits: 0, ms: 0 };
+  const r = applyOffline(state, now - fromMs);
+  // 시계가 거꾸로 갔으면(now < fromMs) 수입은 0이고, savedAt도 fromMs보다 뒤로 가지 않는다
+  saveToStorage(storage, state, Math.max(now, fromMs));
+  return r;
 }
 
 export function loadFromStorage(storage, opts) {

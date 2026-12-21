@@ -30,8 +30,8 @@ export const DEMO_SEA = Object.freeze({
     Object.freeze({ depth: 350, cost: 30000 }),
     Object.freeze({ depth: 500, cost: 90000 }),
     Object.freeze({ depth: 650, cost: 450000 }),
-    Object.freeze({ depth: 800, cost: 1.6e6 }),
-    Object.freeze({ depth: 1000, cost: 6e6, requires: 'pressureHull' }),
+    Object.freeze({ depth: 800, cost: 1.3e6 }), // #137 5번: 650~800m가 느려 160만→130만, 대신 1,000m를 600만→700만으로 옮겨 전체 길이는 유지
+    Object.freeze({ depth: 1000, cost: 7e6, requires: 'pressureHull' }),
   ]),
   // 구역: 이 수심부터 시작
   zones: Object.freeze([
@@ -71,12 +71,13 @@ export const DEMO_SEA = Object.freeze({
     }),
   }),
   // 자리를 비운 동안: 초당 수입 × 효율, 최대 시간까지
-  offline: Object.freeze({ efficiency: 0.5, capMs: 12 * 60 * 60_000, minMs: 60_000 }),
+  // reportMinMs: 이만큼 넘게 비웠다 돌아오면 자막 대신 돌아온 보고서 카드로 크게 보여 준다(#245)
+  offline: Object.freeze({ efficiency: 0.5, capMs: 12 * 60 * 60_000, minMs: 60_000, reportMinMs: 10 * 60_000 }),
   // 데모판은 이 선체 단계(1,000m 심해층)에 닿으면 끝난다
   demoEndHull: 8,
-  // 귀환(리셋): 800m에 닿으면 열린다. 받는 탐사 기록 = floor(sqrt(이번 잠수에서 번 크레딧 / divisor)).
-  // 800m에서 바로 돌아가면 약 10개, 조금 더 버티면 늘지만 점점 덜 는다. 쓰지 않은 기록은 하나에 생산 +10%.
-  records: Object.freeze({ openHull: 7, divisor: 4e4, bonusPerRecord: 0.1 }),
+  // 귀환(리셋): 650m에 닿으면 열린다(#227 첫 귀환 당기기: 800m·7단계 → 650m·6단계). 받는 탐사 기록 = floor(sqrt(이번 잠수에서 번 크레딧 / divisor)).
+  // 650m에 닿자마자 돌아가면 약 5개, 800m까지 더 버티면 약 9~10개까지 늘지만 점점 덜 는다. 쓰지 않은 기록은 하나에 생산 +10%.
+  records: Object.freeze({ openHull: 6, divisor: 4e4, bonusPerRecord: 0.1 }),
   // 기지 설계도: 탐사 기록으로 사는 영구 강화. 내압 선체가 있어야 1,000m로 내려간다
   blueprints: Object.freeze({
     pressureHull: Object.freeze({ cost: 3, effect: Object.freeze({}) }),
@@ -93,6 +94,9 @@ export const DEMO_SEA = Object.freeze({
     gapMinMs: 55_000, gapMaxMs: 95_000, visibleMs: 14_000,
     boostMs: 30_000, boostMult: 2, codexZoneBonus: 0.1,
   }),
+  // 보상형 광고(CrazyGames 정식 공개)를 끝까지 보면 주는 생산 강화: 2분 ×2(발견 보너스와 같은 state.boostMs).
+  // 남은 시간이 이 값보다 짧을 때만 채우고 누적하지 않는다(Math.max, sea.js의 grantRewardBoost).
+  rewardedAd: Object.freeze({ boostMs: 120_000 }),
   // 구역별 생물. 데모는 위 세 구역, 정식판에서 아래 구역이 늘어난다
   creatures: Object.freeze({
     moonJelly: 'sunlit', silverShoal: 'sunlit', seaTurtle: 'sunlit', sunfish: 'sunlit',
