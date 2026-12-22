@@ -57,6 +57,46 @@ export function watchSdkMute(sdk = null, onChange = () => {}) {
   return read();
 }
 
+// CrazyGames 데이터 모듈(클라우드 저장)을 localStorage와 같은 모양으로 감싼다.
+// - 읽기: 데이터 모듈이 먼저. 거기 없고 이 기기 localStorage에만 있으면(예전 저장) 데이터 모듈로 옮기고 돌려준다.
+// - 쓰기·지우기: 데이터 모듈과 localStorage 둘 다. localStorage는 데이터 모듈이 막혔을 때 이어 쓰는 예비다.
+// - 데이터 모듈이 던지면(포털에서 Progress Save를 안 골랐을 때 dataModuleDisabled, 1MB 초과 등)
+//   이번 판은 localStorage만 쓴다. 게임은 막지 않는다.
+// sdk.data가 없으면 null을 돌려주고, 부르는 쪽은 localStorage를 그대로 쓴다.
+export function createPortalStorage(sdk = null, local = null) {
+  const data = sdk?.data;
+  if (!data || typeof data.getItem !== 'function' || typeof data.setItem !== 'function') return null;
+  let broken = false;
+  const tryData = (fn) => {
+    if (broken) return { ok: false };
+    try { return { ok: true, value: fn() }; } catch { broken = true; return { ok: false }; }
+  };
+  const localGet = (k) => { try { return local?.getItem(k) ?? null; } catch { return null; } };
+  const localSet = (k, v) => { try { local?.setItem(k, v); } catch { /* 예비 저장 실패는 넘어간다 */ } };
+  const localRemove = (k) => { try { local?.removeItem(k); } catch { /* 없음 */ } };
+  return {
+    getItem(key) {
+      const r = tryData(() => data.getItem(key));
+      if (!r.ok) return localGet(key);
+      if (r.value != null) return r.value;
+      const old = localGet(key);
+      if (old != null) tryData(() => data.setItem(key, old));
+      return old;
+    },
+    setItem(key, value) {
+      const v = String(value);
+      localSet(key, v);
+      const r = tryData(() => data.setItem(key, v));
+      if (!r.ok && local == null) throw new Error('save failed');
+    },
+    removeItem(key) {
+      localRemove(key);
+      tryData(() => data.removeItem?.(key));
+    },
+    get usingCloud() { return !broken; },
+  };
+}
+
 // 엔딩처럼 드문 큰 순간에 사이트가 축하를 띄운다.
 export function happytime(sdk = null) {
   try { sdk?.game?.happytime?.(); } catch { /* SDK 오류로 게임을 막지 않음 */ }
