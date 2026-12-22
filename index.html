@@ -16,11 +16,16 @@
     import { LANG_KEY } from './src/strings.js';
     import { resolveLang } from './src/urllang.js';
     import { createTracker } from './src/analytics.js';
+    import { initCrazyGamesSdkWithin, sdkLocale } from './src/ads.js';
     const params = new URLSearchParams(location.search);
     const seed = Number(params.get('seed')) || Date.now();
     let saved = null;
     try { saved = localStorage.getItem(LANG_KEY); } catch {}
-    const picked = resolveLang({ search: location.search, saved, browserLangs: navigator.languages || [navigator.language] });
+    // CrazyGames 묶음에서는 사이트가 알려 주는 언어만 본다(요건: SDK locale, 없거나 모르는 말이면 영어). 3초 넘게 늦으면 기다리지 않는다
+    const portal = await initCrazyGamesSdkWithin(3000, window);
+    const portalLang = sdkLocale(portal);
+    const browserLangs = portal ? (portalLang ? [portalLang] : []) : (navigator.languages || [navigator.language]);
+    const picked = resolveLang({ search: location.search, saved, browserLangs });
     // 주소에 있던 lang은 이번 한 번만 쓰고 주소에서 뺀다. 그래야 다음부터는 버튼이 저장한 선택이 이긴다.
     if (picked.fromUrl) {
       try { localStorage.setItem(LANG_KEY, picked.lang); } catch {}

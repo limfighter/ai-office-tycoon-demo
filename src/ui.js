@@ -20,7 +20,7 @@ import { VIEW_OPTIONS, applyView, readView, saveView } from './view.js';
 import { createSound } from './sound.js';
 import { createMusic } from './bgm.js';
 import { fleetSpots } from './fleet.js';
-import { createRewardedAds, gameplayStart, gameplayStop, initCrazyGamesSdk } from './ads.js';
+import { REWARDED_ADS_ON, createRewardedAds, gameplayStart, gameplayStop, happytime, initCrazyGamesSdk, watchSdkMute } from './ads.js';
 import { createNoticeQueue } from './notice.js';
 
 const defaultStorage = () => {
@@ -77,8 +77,12 @@ export function mount(root, {
   // 배경음: 구역마다 곡을 바꾸고, 첫 탭 뒤에만 틀며, 효과음과 같은 소리 끄기를 따른다(src/bgm.js)
   const bgm = music ?? createMusic({ muted: view.muted });
   // 사용자 설정(view.muted)과 광고 중 임시 음소거(adMuted)를 합쳐 적용한다. 어느 쪽도 저장값을 바꾸지 않는다
+  // 포털(CrazyGames)이 소리를 끄라고 한 상태. 게임 안 소리 켜기로도 다시 켜지지 않는다(SDK 요건)
+  let portalMuted = false;
+  let portalSdk = null;
+  let happyDone = false;
   const applyMute = () => {
-    const muted = Boolean(view.muted || adMuted);
+    const muted = Boolean(view.muted || adMuted || portalMuted);
     sfx.setMuted(muted);
     bgm.setMuted(muted);
   };
@@ -1227,6 +1231,7 @@ export function mount(root, {
   function showEnding() {
     const v = endingView(state);
     if (!v || !t.ending) return;
+    if (portalSdk && !happyDone) { happyDone = true; happytime(portalSdk); }
     creatureNode?.remove();
     creatureNode = null;
     el.overlay.innerHTML = `<div class="end-card" role="dialog" aria-modal="true" aria-labelledby="ending-title" data-ending>
@@ -1459,10 +1464,19 @@ export function mount(root, {
 
   // 보상형 광고 버튼: SDK가 없거나 init이 실패하면 버튼은 완전히 숨긴다(공간도 남기지 않음).
   // 데모에는 SDK를 넣지 않고, CrazyGames 정식 공개 묶음에서만 켠다.
+  // CrazyGames SDK 기본 연결(시험 공개용): 게임이 뜨면 gameplayStart, 사이트 음소거 따르기, 엔딩 축하.
+  // SDK 스크립트는 CrazyGames 묶음에만 들어가므로(scripts/build-crazygames.mjs) 다른 곳에서는 아무 일도 없다.
   function setupAds() {
     if (demo) return;
     initCrazyGamesSdk(globalThis).then((sdk) => {
       if (!sdk) return;
+      portalSdk = sdk;
+      gameplayStart(sdk);
+      portalMuted = watchSdkMute(sdk, (m) => { portalMuted = m; applyMute(); });
+      applyMute();
+      if (state.ending && el.overlay.querySelector('[data-ending]') && !happyDone) { happyDone = true; happytime(sdk); }
+      // 브라우저 검사는 정식 공개 때 켤 버튼을 미리 보려고 __TRENCH_FORCE_ADS__를 켠다
+      if (!REWARDED_ADS_ON && !globalThis.__TRENCH_FORCE_ADS__) return;
       const ads = createRewardedAds({
         enabled: true,
         sdk,
@@ -1519,5 +1533,6 @@ export function mount(root, {
     get adPaused() { return adPaused; },
     get adMuted() { return adMuted; },
     get adsReady() { return Boolean(rewardedAds); },
+    get portalMuted() { return portalMuted; },
   };
 }

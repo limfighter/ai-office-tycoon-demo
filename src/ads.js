@@ -4,16 +4,62 @@
 // 여기서는 "성공했을 때 한 번만" onReward를 부르는 것까지만 책임진다.
 // 화면 버튼 연결은 UI 몫이라 이 파일은 DOM을 건드리지 않는다.
 
-// CrazyGames SDK v3를 초기화해 돌려준다. 없거나 실패하면 null (던지지 않음).
-export async function initCrazyGamesSdk(win = globalThis) {
+// 보상형 광고 버튼은 CrazyGames 정식 공개(Full Launch) 전까지 꺼 둔다.
+// 시험 공개(Basic Launch)에서는 SDK가 있어도 광고가 꺼져 있어, 버튼을 보이면 늘 실패한다.
+// 정식 공개 초대를 받으면 이 값만 true로 바꾼다(docs/submit-crazygames.md 5절).
+export const REWARDED_ADS_ON = false;
+
+// SDK가 쓸 수 있는 환경. 그 밖(disabled·uninitialized)에서는 메서드가 던진다.
+const USABLE_ENV = new Set(['crazygames', 'local']);
+
+// CrazyGames SDK v3를 초기화해 돌려준다. 없거나 실패하거나 쓸 수 없는 환경이면 null (던지지 않음).
+// index.html(언어 고르기)과 ui.js(게임 신호)가 같이 부르므로, 한 창에서 init은 한 번만 한다.
+const inits = new WeakMap();
+export function initCrazyGamesSdk(win = globalThis) {
+  const sdk = win?.CrazyGames?.SDK;
+  if (!sdk || typeof sdk.init !== 'function') return Promise.resolve(null);
+  if (!inits.has(sdk)) {
+    inits.set(sdk, (async () => {
+      try {
+        await sdk.init();
+        if (sdk.environment && !USABLE_ENV.has(sdk.environment)) return null;
+        return sdk;
+      } catch {
+        return null;
+      }
+    })());
+  }
+  return inits.get(sdk);
+}
+
+// 기다리다 ms가 지나면 null. SDK가 늦어도 게임 시작을 막지 않는다.
+export function initCrazyGamesSdkWithin(ms, win = globalThis, setTimeoutFn = setTimeout) {
+  if (!win?.CrazyGames?.SDK) return Promise.resolve(null);
+  return Promise.race([initCrazyGamesSdk(win), new Promise((r) => setTimeoutFn(() => r(null), ms))]);
+}
+
+// SDK의 사용자 위치 언어(예: 'ko-KR'). 없으면 null.
+export function sdkLocale(sdk = null) {
   try {
-    const sdk = win?.CrazyGames?.SDK;
-    if (!sdk || typeof sdk.init !== 'function') return null;
-    await sdk.init();
-    return sdk;
+    const l = sdk?.user?.systemInfo?.locale;
+    return typeof l === 'string' && l ? l : null;
   } catch {
     return null;
   }
+}
+
+// 사이트가 소리를 끄라고 하면(muteAudio) true. 바뀌면 onChange(muted)를 부른다.
+export function watchSdkMute(sdk = null, onChange = () => {}) {
+  const read = () => {
+    try { return Boolean(sdk?.game?.settings?.muteAudio); } catch { return false; }
+  };
+  try { sdk?.game?.addSettingsChangeListener?.(() => onChange(read())); } catch { /* 없으면 처음 값만 */ }
+  return read();
+}
+
+// 엔딩처럼 드문 큰 순간에 사이트가 축하를 띄운다.
+export function happytime(sdk = null) {
+  try { sdk?.game?.happytime?.(); } catch { /* SDK 오류로 게임을 막지 않음 */ }
 }
 
 // CrazyGames Full SDK의 gameplayStart/gameplayStop(games에서 필수).
